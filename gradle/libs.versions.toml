@@ -10,16 +10,16 @@ okhttp = "4.12.0"                       # IPv4-only HTTP layer (custom Dns drops
 desugar-jdk-libs = "2.1.5"            # Core library desugaring (backports Java 8+ APIs to API 25)
 
 # AndroidX
-appcompat = "1.7.1"
+appcompat = "1.8.0"
 constraintlayout = "2.2.2"
-core-ktx = "1.15.0"
+core-ktx = "1.20.0"
 leanback = "1.2.0"                     # TV navigation, focus management, on-screen keyboard
 
 # Kotlin Coroutines — for all async I/O (network, media)
-coroutines = "1.8.1"
+coroutines = "1.11.0"
 
 # DataStore — typed key-value persistence replacing SharedPreferences
-datastore = "1.1.1"
+datastore = "1.3.0"
 
 # Logging — Timber provides tagged, filterable logs
 timber = "5.0.1"
@@ -27,7 +27,7 @@ timber = "5.0.1"
 # Cryptography — Bouncy Castle provides AES-128-CTR and SRP-6a
 # (Android's built-in javax.crypto lacks full SRP support)
 bouncycastle = "1.87"
-play-services-cast-tv = "20.0.0"
+play-services-cast-tv = "21.1.1"
 
 # Binary property lists — Apple's bplist format used across the AirPlay 2 handshake
 # (GET /info, SETUP) for encoding/decoding NSDictionary-style payloads.
