@@ -7,12 +7,12 @@
 agp = "8.6.1"                          # Android Gradle Plugin
 kotlin = "1.9.23"                      # Kotlin compiler
 okhttp = "4.12.0"                       # IPv4-only HTTP layer (custom Dns drops AAAA)
-desugar-jdk-libs = "2.0.4"            # Core library desugaring (backports Java 8+ APIs to API 25)
+desugar-jdk-libs = "2.1.5"            # Core library desugaring (backports Java 8+ APIs to API 25)
 
 # AndroidX
-appcompat = "1.7.0"
-constraintlayout = "2.1.4"
-core-ktx = "1.13.1"
+appcompat = "1.7.1"
+constraintlayout = "2.2.2"
+core-ktx = "1.15.0"
 leanback = "1.2.0"                     # TV navigation, focus management, on-screen keyboard
 
 # Kotlin Coroutines — for all async I/O (network, media)
@@ -26,19 +26,19 @@ timber = "5.0.1"
 
 # Cryptography — Bouncy Castle provides AES-128-CTR and SRP-6a
 # (Android's built-in javax.crypto lacks full SRP support)
-bouncycastle = "1.78.1"
+bouncycastle = "1.87"
 play-services-cast-tv = "20.0.0"
 
 # Binary property lists — Apple's bplist format used across the AirPlay 2 handshake
 # (GET /info, SETUP) for encoding/decoding NSDictionary-style payloads.
-ddplist = "1.28"
+ddplist = "1.32.0"
 
 # JSON — Cast V2 control messages (Default Media Receiver protocol).
-gson = "2.11.0"
+gson = "2.15.0"
 
 
 # Media3 (ExoPlayer) — DLNA video playback (HLS / MP4 / DASH)
-media3 = "1.4.1"
+media3 = "1.9.0"
 
 # Testing
 junit = "4.13.2"
