@@ -11,9 +11,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 /**
  * RtspHandler — Manages the RTSP session with the AirPlay sender (macOS).
@@ -82,6 +85,8 @@ open class RtspHandler(
      * false keeps the old behaviour for callers/tests that don't provide a media pipeline.
      */
     private val isAudioOnlyFlowing: () -> Boolean = { false },
+    /** Bounded wait for a fresh connection's first request / for a partially sent request. */
+    private val requestReadTimeoutMs: Int = REQUEST_READ_TIMEOUT_MS,
     /** Grace-guard cadence and silence window. Defaults are the shipped values; tests shrink them. */
     private val audioOnlyGraceTickMs: Long = AUDIO_ONLY_GRACE_TICK_MS,
     private val audioOnlyGraceSilenceMs: Long = AUDIO_ONLY_GRACE_SILENCE_MS
@@ -259,7 +264,7 @@ open class RtspHandler(
     }
 
     private fun handleClient(socket: Socket) {
-        val inputStream = socket.getInputStream()
+        val inputStream = CountingInputStream(socket.getInputStream())
         val outputStream = socket.getOutputStream()
 
         // Fresh pairing + FairPlay state for each control connection.
@@ -272,8 +277,26 @@ open class RtspHandler(
         currentRemoteAddress = socket.inetAddress
 
         try {
+            // HARDENING: the session is single-slot, so one connection that connects and then
+            // says nothing (or sends half a request and stalls) would otherwise hold the only
+            // activeClient slot until it chooses to close — every real sender would get 503.
+            // A read timeout separates the two cases: idle *between* requests on an already
+            // established connection is normal (senders stay quiet for long stretches), but a
+            // connection that has never completed a request and stalls mid-message is dropped.
+            var requestsServed = 0
+            if (requestReadTimeoutMs > 0) socket.soTimeout = requestReadTimeoutMs
             while (running && !socket.isClosed) {
-                val request = requestReader.read(inputStream) ?: break
+                val bytesBefore = inputStream.bytesRead
+                val request = try {
+                    requestReader.read(inputStream)
+                } catch (e: SocketTimeoutException) {
+                    if (requestsServed > 0 && inputStream.bytesRead == bytesBefore) {
+                        continue // quiet between requests — keep the connection, read again
+                    }
+                    Logger.w("RTSP request stalled or never started (${requestReadTimeoutMs} ms) — closing connection")
+                    break
+                } ?: break
+                requestsServed++
                 currentCSeq = request.headers["CSeq"]?.toIntOrNull() ?: 0
                 val response = routeRequest(request)
                 sendResponse(outputStream, response)
@@ -289,6 +312,10 @@ open class RtspHandler(
                     break
                 }
             }
+
+            // Interleaved RTP legitimately goes silent between frames (paused video, gaps); clear
+            // the handshake timeout before handing the socket to the media read loop.
+            if (requestReadTimeoutMs > 0) socket.soTimeout = 0
 
             val session = currentSession
             if (session != null && session.hasVideo && running) {
@@ -1176,6 +1203,9 @@ open class RtspHandler(
         private const val BIND_MAX_ATTEMPTS = 12      // ~3s total — covers a quick stop→start restart
         private const val BIND_RETRY_MS = 250L
         private const val MAX_MESSAGE_BYTES = 65536
+
+        /** Read timeout for a fresh connection's first request or for a stalled, half-sent request. */
+        private const val REQUEST_READ_TIMEOUT_MS = 15_000
         private const val OCTET_STREAM = "application/octet-stream"
         private const val TIMING_PORT = 6002   // matches TimingHandler's UDP NTP port
         private const val SESSION_ID = "PhairPlaySession"
@@ -1186,6 +1216,26 @@ open class RtspHandler(
 
 private fun RtspRequest.isPhotoRequest(): Boolean =
     uri.substringBefore("?") == PhotoHandler.PHOTO_PATH
+
+/** Counts bytes actually returned by the socket so a read timeout can tell "idle" from "stalled mid-message". */
+private class CountingInputStream(source: InputStream) : FilterInputStream(source) {
+    var bytesRead: Long = 0L
+        private set
+
+    override fun read(): Int {
+        val b = super.read()
+        if (b >= 0) bytesRead++
+        return b
+    }
+
+    override fun read(b: ByteArray): Int = read(b, 0, b.size)
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val n = super.read(b, off, len)
+        if (n > 0) bytesRead += n
+        return n
+    }
+}
 
 private fun RtspRequest.responseProtocol(): String =
     if (protocol.startsWith("HTTP/")) protocol else "RTSP/1.0"
