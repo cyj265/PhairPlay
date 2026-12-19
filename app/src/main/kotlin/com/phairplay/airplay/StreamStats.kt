@@ -20,6 +20,8 @@ object StreamStats {
     @Volatile var videoFps = 0         // frames/sec over the last sample window
     @Volatile var videoQueue = 0       // current decode-queue depth
     @Volatile var videoDropPct = 0     // cumulative % of frames dropped under load
+    @Volatile var videoReconnects = 0  // sender reopened the mirror data connection (rotation)
+    @Volatile var videoSpsChanges = 0  // in-band SPS changed the picture size → decoder rebuilt
 
     // Actual decoded video dimensions (from the SPS, so portrait phone streams are portrait here).
     // StreamingScreen reads these to aspect-fit the Surface instead of stretching to 16:9.
@@ -34,6 +36,7 @@ object StreamStats {
     /** Clears per-stream counters (call when a mirror session ends). Keeps [overlayEnabled]. */
     fun resetStreams() {
         videoRes = ""; videoFps = 0; videoQueue = 0; videoDropPct = 0
+        videoReconnects = 0; videoSpsChanges = 0
         videoWidth = 0; videoHeight = 0
         audioActive = false; audioQueue = 0; audioDupPct = 0
     }
@@ -41,6 +44,6 @@ object StreamStats {
     /** Human-readable multi-line HUD text. */
     fun summary(): String =
         "PhairPlay · debug\n" +
-        "VIDEO  ${videoRes.ifEmpty { "—" }}   ${videoFps} fps   q ${videoQueue}   drop ${videoDropPct}%\n" +
+        "VIDEO  ${videoRes.ifEmpty { "—" }}   ${videoFps} fps   q ${videoQueue}   drop ${videoDropPct}%   reconn ${videoReconnects}  spsX ${videoSpsChanges}\n" +
         "AUDIO  " + (if (audioActive) "on   q ${audioQueue}   dup ${audioDupPct}%" else "off")
 }

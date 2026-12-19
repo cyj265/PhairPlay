@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import java.io.InputStream
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -37,6 +38,8 @@ class MirrorStreamServer(
     private val surfaceProvider: () -> Surface?,
     private val width: Int = 1920,
     private val height: Int = 1080,
+    /** How long the reader waits for a sender that reopens the data connection (tests shorten it). */
+    private val reconnectWaitMs: Int = MirrorReconnectPolicy.WAIT_TIMEOUT_MS,
 ) {
     private sealed class Item
     private class Config(val sps: ByteArray, val pps: ByteArray) : Item()
@@ -59,6 +62,10 @@ class MirrorStreamServer(
     private var framesIn = 0
     private var framesDropped = 0
     private var lastStatMs = 0L
+    // Sender closed and reopened the data connection on the same port (rotation / size change).
+    private var reconnectCount = 0
+    // In-band SPS adopted and decoder rebuilt for a new picture size.
+    private var spsChangeCount = 0
     // Set by the reader thread when a frame is dropped under load; the decoder thread then skips
     // frames until the next keyframe (IDR) so it never decodes a reference-broken, corrupt stream.
     @Volatile private var awaitingKeyframe = false
@@ -68,6 +75,8 @@ class MirrorStreamServer(
 
     fun start(scope: CoroutineScope) {
         running = true
+        StreamStats.videoReconnects = 0
+        StreamStats.videoSpsChanges = 0
         scope.launch(Dispatchers.IO) { runReader() }
         scope.launch(Dispatchers.IO) { runDecoder() }
     }
@@ -84,7 +93,62 @@ class MirrorStreamServer(
     private fun runReader() {
         try {
             Logger.i("MirrorStreamServer listening on data port $dataPort")
-            val socket = serverSocket.accept().also { client = it }
+            var connectedOnce = false
+            while (running) {
+                if (connectedOnce) {
+                    // The previous data connection ended while the session is still up. The sender
+                    // may reopen it on the same port (phone rotated / picture size changed). Wait a
+                    // bounded time; if it does not return, end the mirror as before.
+                    if (MirrorReconnectPolicy.decide(running, reconnectCount) ==
+                        MirrorReconnectPolicy.Action.END_SESSION) {
+                        Logger.i("Mirror: data connection closed — reconnect limit reached " +
+                            "(reconnects=$reconnectCount) — ending mirror")
+                        break
+                    }
+                    Logger.i("Mirror: data connection closed — waiting up to ${reconnectWaitMs}ms " +
+                        "for the sender to reopen it (reconnects=$reconnectCount)")
+                    serverSocket.soTimeout = reconnectWaitMs
+                }
+                val socket = try {
+                    serverSocket.accept()
+                } catch (e: SocketTimeoutException) {
+                    Logger.i("Mirror: sender did not reopen the data connection within " +
+                        "${reconnectWaitMs}ms — ending mirror")
+                    break
+                } catch (e: Exception) {
+                    if (running) Logger.e("Mirror accept failed", e)
+                    break
+                }
+                if (connectedOnce) {
+                    reconnectCount++
+                    StreamStats.videoReconnects = reconnectCount
+                    // The new connection starts a fresh encoder stream: wait for its IDR so no
+                    // frame from the reopened stream is decoded against the old references.
+                    // NOTE: the AES-CTR cipher is deliberately NOT reset — the keystream belongs
+                    // to the SETUP stream (streamConnectionID), not to the TCP connection.
+                    awaitingKeyframe = true
+                    Logger.i("Mirror: sender reopened the data connection (#$reconnectCount) — " +
+                        "resyncing at next keyframe")
+                }
+                connectedOnce = true
+                client = socket
+                serveConnection(socket)
+                if (!running) break
+            }
+        } catch (e: Exception) {
+            if (running) Logger.e("Mirror reader error", e)
+        } finally {
+            running = false
+            runCatching { client?.close() }
+            client = null
+            runCatching { serverSocket.close() }
+            Logger.i("Mirror data connection ended")
+        }
+    }
+
+    /** Reads the [128-byte header][payload] packets of one accepted data connection. */
+    private fun serveConnection(socket: Socket) {
+        try {
             Logger.i("Mirror data connection from ${socket.inetAddress.hostAddress}")
             val input = socket.getInputStream()
             val header = ByteArray(128)
@@ -93,7 +157,7 @@ class MirrorStreamServer(
                 val payloadSize = leInt(header, 0)
                 val payloadType = leShort(header, 4) and 0xFF
                 if (payloadSize <= 0 || payloadSize > MAX_PAYLOAD) {
-                    Logger.w("Mirror: bad payloadSize=$payloadSize type=$payloadType — stopping")
+                    Logger.w("Mirror: bad payloadSize=$payloadSize type=$payloadType — closing connection")
                     break
                 }
                 val payload = ByteArray(payloadSize)
@@ -110,10 +174,10 @@ class MirrorStreamServer(
                 }
             }
         } catch (e: Exception) {
-            if (running) Logger.e("Mirror reader error", e)
+            if (running) Logger.w("Mirror data connection error: ${e.message}")
         } finally {
-            running = false
-            Logger.i("Mirror data connection ended")
+            runCatching { socket.close() }
+            if (client === socket) client = null
         }
     }
 
@@ -133,7 +197,8 @@ class MirrorStreamServer(
             lastStatMs = now
             StreamStats.videoDropPct = framesDropped * 100 / framesIn
             Logger.i("Video stats: in=$framesIn dropped=$framesDropped " +
-                "(${StreamStats.videoDropPct}%) queue=${queue.size}/$QUEUE_CAPACITY ${StreamStats.videoFps}fps")
+                "(${StreamStats.videoDropPct}%) queue=${queue.size}/$QUEUE_CAPACITY " +
+                "${StreamStats.videoFps}fps reconnects=$reconnectCount spsChanges=$spsChangeCount")
         }
     }
 
@@ -190,14 +255,67 @@ class MirrorStreamServer(
         val sps = lastSps ?: return
         val pps = lastPps ?: return
         if (surface == null) return                            // backgrounded — wait for the surface to return
-        val sc = MirrorCrypto.START_CODE
-        decoder = VideoDecoder(surface).also { it.initialize(sc + sps, sc + pps, width, height) }
+        decoder = buildDecoder(surface, sps, pps)
         awaitingKeyframe = true                                // a fresh decoder must start at an IDR
-        StreamStats.videoRes = "${width}x${height}"
-        Logger.i("Mirror decoder (re)built for surface (sps=${sps.size}B pps=${pps.size}B)")
+        StreamStats.videoRes = resolutionLabel(sps) ?: "${width}x${height}"
+        Logger.i("Mirror decoder (re)built for surface (sps=${sps.size}B pps=${pps.size}B " +
+            "res=${StreamStats.videoRes})")
     }
 
+    /** Builds a decoder for [surface] with [sps]/[pps]; null (logged) when the codec rejects it. */
+    private fun buildDecoder(surface: Surface, sps: ByteArray, pps: ByteArray): VideoDecoder? = try {
+        val sc = MirrorCrypto.START_CODE
+        VideoDecoder(surface).also { it.initialize(sc + sps, sc + pps, width, height) }
+    } catch (e: Exception) {
+        // A failed rebuild must not take down the decoder thread/session: the next keyframe's
+        // SPS triggers another attempt (or the sender sends a fresh configuration record).
+        Logger.e("Mirror: decoder build failed (sps=${sps.size}B pps=${pps.size}B)", e)
+        null
+    }
+
+    /**
+     * Handles an SPS/PPS that travels in band. When the sender rotated the phone, the new
+     * picture size is announced only by the SPS in front of the next IDR; a running MediaCodec
+     * keeps the old size, so the decoder is rebuilt here.
+     */
+    private fun applyInBandConfig(annexB: ByteArray) {
+        val decision = MirrorRotationPolicy.evaluate(lastSps, lastPps, annexB)
+        if (!decision.reconfigure) return
+        val sps = decision.sps ?: return
+        val pps = decision.pps ?: return
+        val surface = surfaceProvider()
+        if (surface == null) {
+            Logger.w("Mirror: in-band SPS (${decision.width}x${decision.height}) but no surface — " +
+                "waiting for the next keyframe")
+            return
+        }
+        decoder?.release()
+        decoder = null
+        configuredSurface = surface
+        val built = buildDecoder(surface, sps, pps)
+        decoder = built
+        awaitingKeyframe = true
+        if (built == null) {
+            // Keep lastSps/lastPps on the old config so the next keyframe with this SPS retries.
+            Logger.w("Mirror: in-band SPS ${decision.width}x${decision.height} — decoder build " +
+                "failed, will retry at the next SPS")
+            return
+        }
+        lastSps = sps
+        lastPps = pps
+        spsChangeCount++
+        StreamStats.videoSpsChanges = spsChangeCount
+        StreamStats.videoRes = "${decision.width}x${decision.height}"
+        Logger.i("Mirror: in-band SPS accepted (${decision.reason}) — decoder rebuilt " +
+            "(sps=${sps.size}B pps=${pps.size}B)")
+    }
+
+    private fun resolutionLabel(sps: ByteArray): String? =
+        VideoDecoder.parseSpsResolution(sps)?.let { (w, h) -> "${w}x$h" }
+
     private fun decodeFrame(annexB: ByteArray) {
+        // Follow a mid-session rotation / size change first: the new SPS arrives in band.
+        applyInBandConfig(annexB)
         // Re-attach to the live Surface if it changed (the app was backgrounded and returned, so the
         // SurfaceView made a new Surface). Without this, video stays black after foregrounding.
         val liveSurface = surfaceProvider()
@@ -212,11 +330,11 @@ class MirrorStreamServer(
             return
         }
         if (awaitingKeyframe) {
-            // After a dropped frame the stream is reference-broken; skip until the next IDR so we
-            // don't feed the decoder predicted frames with missing references (which smear/blocky).
+            // After a dropped frame or a reopened connection the stream is reference-broken; skip
+            // until the next IDR so we don't feed predicted frames with missing references.
             if (!isKeyframe(annexB)) return
             awaitingKeyframe = false
-            Logger.i("Mirror: resynced on keyframe after a dropped frame")
+            Logger.i("Mirror: resynced on keyframe")
         }
         if (framePtsUs == 0L) Logger.i("Mirror: first video frame fed to decoder (${annexB.size}B)")
         d.decodeNalUnit(annexB, framePtsUs)
@@ -224,18 +342,8 @@ class MirrorStreamServer(
     }
 
     /** True if the Annex-B frame contains an IDR NAL unit (type 5) — a decodable resync point. */
-    private fun isKeyframe(annexB: ByteArray): Boolean {
-        var i = 0
-        while (i + 3 < annexB.size) {
-            if (annexB[i].toInt() == 0 && annexB[i + 1].toInt() == 0 && annexB[i + 2].toInt() == 1) {
-                if ((annexB[i + 3].toInt() and 0x1F) == 5) return true   // IDR slice
-                i += 3
-            } else {
-                i++
-            }
-        }
-        return false
-    }
+    private fun isKeyframe(annexB: ByteArray): Boolean =
+        AnnexBNalScanner.findNal(annexB, AnnexBNalScanner.NAL_SLICE_IDR) != null
 
     /** The streaming Surface appears shortly after CONNECTED is emitted; poll briefly. */
     private fun awaitSurface(): Surface? {
