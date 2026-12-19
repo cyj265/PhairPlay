@@ -38,7 +38,7 @@ gson = "2.15.0"
 
 
 # Media3 (ExoPlayer) — DLNA video playback (HLS / MP4 / DASH)
-media3 = "1.9.0"
+media3 = "1.11.1"
 
 # Testing
 junit = "4.13.2"
