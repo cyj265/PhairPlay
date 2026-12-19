@@ -6,7 +6,7 @@
 # Build tools
 agp = "9.5.3"                          # Android Gradle Plugin
 kotlin = "2.5.0"                      # Kotlin compiler
-okhttp = "4.12.0"                       # IPv4-only HTTP layer (custom Dns drops AAAA)
+okhttp = "5.5.1"                       # IPv4-only HTTP layer (custom Dns drops AAAA)
 desugar-jdk-libs = "2.1.5"            # Core library desugaring (backports Java 8+ APIs to API 25)
 
 # AndroidX
