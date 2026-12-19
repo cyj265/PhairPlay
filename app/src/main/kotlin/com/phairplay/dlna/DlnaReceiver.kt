@@ -25,7 +25,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
 import com.phairplay.dlna.renderer.DlnaAudioRenderingControl
 import com.phairplay.dlna.renderer.DlnaPlayerBridge
 import com.phairplay.dlna.renderer.DlnaPlayerControl
@@ -2379,15 +2378,10 @@ class DlnaReceiver(
     fun attachSurface(surfaceView: SurfaceView) {
         mainHandler.post {
             val p = player?.takeIf { !it.isReleased } ?: return@post
-            // PlayerView path: it manages the Surface lifecycle (including
-            // surface recreation across background/foreground) and renders the
-            // built-in controller. This is the full-screen DLNA playback UI.
-            if (surfaceView is PlayerView) {
-                surfaceView.player = p
-                return@post
-            }
-            // Legacy bare-SurfaceView path: wait for the holder callback so we
-            // never bind a stale/zero-size Surface.
+            // Bare-SurfaceView path: wait for the holder callback so we never bind a
+            // stale/zero-size Surface. (The old `is PlayerView` branch was dead code —
+            // PlayerView is a FrameLayout, not a SurfaceView — and is rejected as an
+            // impossible check by the Kotlin 2.5 compiler.)
             val holder = surfaceView.holder
             if (holder.surface.isValid) {
                 p.setVideoSurface(holder.surface)

@@ -10,7 +10,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
 }
 
 fun String.escapedForBuildConfig(): String =
@@ -58,7 +57,7 @@ if (!hasPhairplayKeystore) {
 
 android {
     namespace = "com.phairplay"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
@@ -152,14 +151,6 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-        // Enable strict coroutine checks in debug builds
-        freeCompilerArgs += listOf(
-            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi"
-        )
-    }
-
     // Source sets: shared code in main, flavor-specific overrides in flavor directories
     sourceSets {
         getByName("main") {
@@ -215,7 +206,11 @@ android {
             "OldTargetApi",
             // Media3's @UnstableApi opt-in is correctly annotated at compile time
             // (class-level @OptIn); the lint checker falsely flags usage inside lambdas.
-            "UnsafeOptInUsageError"
+            "UnsafeOptInUsageError",
+            // Advisory KTX style preference (Uri.parse → toUri, SharedPreferences.edit → edit { },
+            // Canvas.save → withTranslation, …) introduced in the newer lint bundled with AGP 9.x.
+            // Existing code is correct as-is; migrating call sites is not a toolchain-upgrade task.
+            "UseKtx"
         )
     }
 
@@ -244,6 +239,15 @@ android {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
         }
+    }
+}
+
+// Built-in Kotlin (AGP 9.x): compiler options live in the top-level `kotlin` extension.
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        // Enable strict coroutine checks in debug builds
+        freeCompilerArgs.add("-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi")
     }
 }
 
