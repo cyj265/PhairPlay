@@ -38,6 +38,11 @@ jobs:
       - name: Run JVM unit test suite
         run: ./gradlew :app:testFiretvDebugUnitTest --stacktrace
 
+      # Catches stale instrumented tests (e.g. references to removed view IDs)
+      # before they block a release build; no device is required to compile them.
+      - name: Compile instrumented tests
+        run: ./gradlew :app:compileFiretvDebugAndroidTestKotlin :app:compileGoogletvDebugAndroidTestKotlin --stacktrace
+
       - name: Upload JVM test report
         uses: actions/upload-artifact@v4
         if: always()
