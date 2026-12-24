@@ -9,7 +9,7 @@
 <p align="left">
   <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0-blue">
   <img alt="platform" src="https://img.shields.io/badge/platform-Android%207.1%2B-3ddc84">
-  <img alt="kotlin" src="https://img.shields.io/badge/Kotlin-1.9-7f52ff">
+  <img alt="kotlin" src="https://img.shields.io/badge/Kotlin-2.5-7f52ff">
   <img alt="release" src="https://img.shields.io/github/v/release/cyj265/PhairPlay?display_name=tag">
 </p>
 
