@@ -52,28 +52,30 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > app/phairplay-signing.jks
 
       - name: Run unit tests
-        run: ./gradlew --no-daemon :app:testFiretvDebugUnitTest --stacktrace
+        run: ./gradlew --no-daemon :app:testFiretvDebugUnitTest :app:testGoogletvDebugUnitTest --stacktrace
 
-      - name: Build signed release APK
+      - name: Build signed release APKs
         env:
           KEYSTORE_FILE: ${{ secrets.KEYSTORE_FILE }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:assembleFiretvRelease --stacktrace
+        run: ./gradlew --no-daemon :app:assembleFiretvRelease :app:assembleGoogletvRelease --stacktrace
 
-      - name: Rename APK
+      - name: Rename APKs
         run: |
           VERSION="${GITHUB_REF_NAME}"
           if [ "${GITHUB_REF_TYPE}" != "tag" ]; then VERSION="snapshot"; fi
           cp app/build/outputs/apk/firetv/release/app-firetv-release.apk \
              "PhairPlay-v${VERSION#v}-androidtv.apk"
+          cp app/build/outputs/apk/googletv/release/app-googletv-release.apk \
+             "PhairPlay-v${VERSION#v}-googletv.apk"
 
-      - name: Upload workflow artifact
+      - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: phairplay-androidtv-apk
-          path: PhairPlay-v*-androidtv.apk
+          name: phairplay-release-apks
+          path: PhairPlay-v*.apk
           retention-days: 30
 
       - name: Publish GitHub Release
@@ -82,16 +84,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          APK="PhairPlay-v${TAG#v}-androidtv.apk"
+          APK_TV="PhairPlay-v${TAG#v}-androidtv.apk"
+          APK_GTV="PhairPlay-v${TAG#v}-googletv.apk"
           PRERELEASE=""
           case "$TAG" in *-*) PRERELEASE="--prerelease" ;; esac
           # 幂等：Release 可能已经手工创建（或上一次运行已建好），此时只覆盖资产，
           # 不让 `gh release create` 撞名失败把整条流水线打成红的。
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG 已存在 → 覆盖上传 $APK"
-            gh release upload "$TAG" "$APK" --clobber
+            echo "Release $TAG 已存在 → 覆盖上传 $APK_TV 与 $APK_GTV"
+            gh release upload "$TAG" "$APK_TV" "$APK_GTV" --clobber
           else
-            gh release create "$TAG" "$APK" \
+            gh release create "$TAG" "$APK_TV" "$APK_GTV" \
               --title "PhairPlay ${TAG}" \
               --generate-notes \
               $PRERELEASE
