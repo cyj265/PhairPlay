@@ -101,6 +101,9 @@
     <string name="setting_force_high_res_subtitle">镜像更清晰；更耗 CPU。关闭 = 1080p</string>
     <string name="setting_version">版本</string>
     <string name="setting_reset_defaults">恢复默认设置</string>
+    <string name="setting_reset_confirm_title">确认恢复所有默认设置？</string>
+    <string name="setting_reset_confirm_ok">确认恢复</string>
+    <string name="setting_reset_confirm_cancel">取消</string>
 
     <!-- ── 等待界面 ────────────────────────────────────────────── -->
     <string name="waiting_title">已就绪，等待 AirPlay</string>

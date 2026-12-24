@@ -72,6 +72,9 @@
     <string name="setting_debug_overlay_subtitle">FPS und Latenz auf dem Streaming-Bildschirm anzeigen</string>
     <string name="setting_version">Version</string>
     <string name="setting_reset_defaults">Auf Standardwerte zurücksetzen</string>
+    <string name="setting_reset_confirm_title">Alle Einstellungen zurücksetzen?</string>
+    <string name="setting_reset_confirm_ok">Zurücksetzen</string>
+    <string name="setting_reset_confirm_cancel">Abbrechen</string>
 
     <!-- ── Waiting screen ──────────────────────────────────────── -->
     <string name="waiting_title">Bereit für AirPlay</string>

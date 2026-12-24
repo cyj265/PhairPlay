@@ -114,6 +114,9 @@
     <string name="setting_debug_info_subtitle">SSDP / HTTP 事件与网络接口状态</string>
     <string name="setting_version">Version</string>
     <string name="setting_reset_defaults">Reset to defaults</string>
+    <string name="setting_reset_confirm_title">Reset all settings?</string>
+    <string name="setting_reset_confirm_ok">Reset to defaults</string>
+    <string name="setting_reset_confirm_cancel">Cancel</string>
 
     <!-- ── Waiting screen (legacy, used by WaitingScreen view) ─── -->
     <string name="waiting_title">Ready for AirPlay</string>

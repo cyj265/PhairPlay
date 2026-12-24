@@ -285,10 +285,22 @@ class SettingsFragment : Fragment() {
     }
 
     /**
-     * Resets all settings to defaults and repopulates the UI.
-     * TODO: Add a confirmation dialog before resetting.
+     * Ask for confirmation before wiping all settings. Cancel is the first row so
+     * it takes initial D-pad focus on a TV remote — a single accidental OK press
+     * must not reset the box.
      */
     private fun resetSettings() {
+        TvDialogs.menu(
+            requireContext(),
+            getString(R.string.setting_reset_confirm_title),
+            listOf(
+                getString(R.string.setting_reset_confirm_cancel) to { },
+                getString(R.string.setting_reset_confirm_ok) to { performReset() }
+            )
+        )
+    }
+
+    private fun performReset() {
         viewLifecycleOwner.lifecycleScope.launch {
             settingsRepository.resetToDefaults()
             val defaults = AppSettings.DEFAULT

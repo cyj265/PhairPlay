@@ -39,5 +39,8 @@
     <string name="setting_miracast_enabled">Récepteur Miracast</string>
     <string name="setting_cast_enabled">Récepteur Google Cast</string>
     <string name="setting_reset_defaults">Réinitialiser les paramètres</string>
+    <string name="setting_reset_confirm_title">Réinitialiser tous les paramètres ?</string>
+    <string name="setting_reset_confirm_ok">Réinitialiser</string>
+    <string name="setting_reset_confirm_cancel">Annuler</string>
 
 </resources>
