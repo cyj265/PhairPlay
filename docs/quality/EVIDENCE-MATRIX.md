@@ -1,0 +1,50 @@
+# 证据矩阵（Evidence Matrix）
+
+> 适用范围：v1.1.x 维护线。原则：**「能构建」不等于「能在电视上工作」**；每条能力结论必须绑定证据等级、commit、设备与观察结果。
+> 本文件由 `scripts/check-release-consistency.sh` 校验：引用的 commit 必须存在于本仓库。
+
+## 证据等级
+
+| 等级 | 标签 | 含义 | 可作为发布依据？ |
+|---|---|---|---|
+| L0 | `automated_fixture` | JVM 单测 / Robolectric / 编译与 lint 门禁；不依赖网络与设备 | 仅证明代码逻辑与构建健康 |
+| L1 | `protocol_fixture` | 本机或局域网协议夹具（模拟发送端、真实 socket 握手、真实 HTTP/RTSP 请求） | 可证明协议边界与竞态，不证明真机兼容 |
+| L2 | `physical_trial` | 真实电视盒子 + 真实发送端或真实部署观测，带设备型号、固件、commit、观察结果 | 是「支持某设备/场景」的唯一依据 |
+| — | `NOT RUN` | 尚未验证 | **不得**写成「已支持」「已验证」 |
+
+## 登记规矩
+
+1. 每次实机或协议压测后，在本表追加一行（或更新对应行），**必须写 commit 短 hash**、日期、设备/固件、命令或脚本路径、原始观察结果。
+2. 失败记录同样保留，不得删除；修复后新增一行并引用修复 commit。
+3. L2 记录必须附 `tools/collect-device-logs.sh` 的输出目录或等价日志摘要（不含密钥）。
+4. 一次性临时脚本产生的证据必须标注「夹具未入库」，并登记到 [OPEN-POINTS.md](OPEN-POINTS.md) 待补，避免证据不可复现。
+5. 发布前由 `scripts/check-release-consistency.sh` 校验本表 commit 引用有效；发布说明引用本表 ID。
+
+---
+
+## v1.1.7 已登记证据
+
+| ID | 能力 / 场景 | 等级 | Commit | 设备 / 环境 | 方法与观察结果 | 日期 |
+|---|---|---|---|---|---|---|
+| EV-001 | 双 flavor JVM 单测与 lint | `automated_fixture` | `e3d309a` | GitHub Actions `ubuntu-latest` / JDK 17 / compileSdk 37 | 云端 CI run `51559684810` 成功：`:app:testFiretvDebugUnitTest`、`:app:testGoogletvDebugUnitTest`、双 flavor lint、双 flavor androidTest 编译全绿 | 2026-12-24 |
+| EV-002 | 仪器测试（镜像解码 + UI） | `physical_trial` | `96099bc` | p230（Phicomm N1，Android 7.1.2 / API 25） | 全量仪器测试 4/4 通过：`MirrorStreamServerDeviceTest`（EGL pbuffer + `SurfaceTexture`，`assets/land.h264` / `port.h264`）与重写后的 `MainActivityTest` | 2026-12-19 |
+| EV-003 | AirPlay 镜像旋转跟随与数据连接重开存活（P0） | `physical_trial` | `ad72a34` | p230（Phicomm N1，Android 7.1.2 / API 25） | Annex-B NAL 扫描 + 帧内 SPS 变化判定；数据连接重开不重置 AES-CTR；实机验证旋转与重连后画面恢复 | 2026-12-19 |
+| EV-004 | P0 策略与重连单元测试 | `automated_fixture` | `ad72a34` | JVM / Robolectric | `MirrorStreamPolicyTest`、`MirrorStreamServerReconnectTest` 通过；3s 超时释放端口，`videoReconnects` / `videoSpsChanges` 统计 | 2026-12-19 |
+| EV-005 | DLNA 连切 / 竞态 / 风暴压测 | `protocol_fixture` | `2e4653b` | 局域网 PC `192.168.10.13` ↔ p230 `192.168.10.2`，DLNA `8899` | 28/28 通过；**夹具未入库**（一次性临时脚本 `p1_dlna_test.py` 已清理）→ 见 OP-02 | 2026-12-19 |
+| EV-006 | AirPlay 握手边界探测 | `protocol_fixture` | `2e4653b` | 局域网 PC ↔ p230，AirPlay `7000` | 30/30 通过（含 503 后 RST、半截请求、请求间空闲）；**夹具未入库**（`p1_airplay_probe_v2.py`）→ 见 OP-02 | 2026-12-19 |
+| EV-007 | RTSP 单槽位与读超时加固 | `automated_fixture` | `2e4653b` | JVM + 局域网夹具 | `activeClient` 单槽位；`REQUEST_READ_TIMEOUT_MS = 15_000L`；`CountingInputStream` 区分首个请求/半截停顿与请求间空闲；切 interleaved RTP 前清除 `soTimeout` | 2026-12-19 |
+| EV-008 | 工具链升级（Stage 0→3） | `automated_fixture` | `5a62650` | JDK 17 / Gradle 9.6.0 / AGP 9.5.3 / Kotlin 2.5.0 / compileSdk 37 | 双 flavor 单测与 lint 通过；移除 `org.jetbrains.kotlin.android`，`kotlinOptions{}` 迁移为 `kotlin.compilerOptions{}`；提交链 `cb0123a` → `974c653` → `ed87c9b` → `fd81c16` → `4791669` → `5a62650` | 2026-12-20 |
+| EV-009 | v1.1.7 公开 APK 实机安装与运行 | `physical_trial` | `4cc0485` | p230（Phicomm N1，Android 7.1.2 / API 25，IP `192.168.10.2`），公开 APK `PhairPlay-v1.1.7-androidtv.apk` | 安装后 pid `32613`；`7000` / `8099` / `8899` 监听；`GET /info` 与 DLNA descriptor 均 `200`；`logcat` 无 FATAL | 2026-12-24 |
+| EV-010 | 恢复默认设置二次确认与发布链路修复 | `automated_fixture` | `8f1f7f0` | JVM / `ubuntu-latest` | `SettingsFragment` 二次确认，中/英/德/法文案补齐；Release 工作流双 flavor 构建与上传（`c9b4302`）；CI 增加双 flavor androidTest 编译（`a300fc2`） | 2026-12-24 |
+
+## 明确未验证（NOT RUN）
+
+以下场景**没有** L2 证据，发布说明与 README 不得宣称已在这些场景验证通过：
+
+| ID | 场景 | 状态 | 补证条件 |
+|---|---|---|---|
+| NV-001 | 真实 macOS / iOS AirPlay 发送端完整镜像、音频同步与 DACP 反向遥控 | `NOT RUN` | 在 p230 上配真实 Apple 发送端，记录帧率/延迟/音画差与日志 |
+| NV-002 | Google TV flavor（`com.phairplay.googletv`）实机运行与官方 Cast Connect | `NOT RUN` | 需 Android 10+ 设备与已注册 Cast App ID |
+| NV-003 | 30 分钟连续镜像稳定性与内存峰值（见 [TESTING.md](../TESTING.md) Scenario 6） | `NOT RUN` | 连续浸泡并记录 `dumpsys meminfo` 与 reconnect 次数 |
+| NV-004 | Windows `Win + K` / Android 无线投屏 Miracast 长稳回归 | `NOT RUN` | 在支持 Wi-Fi Direct 的盒子上补 L2 记录 |
+| NV-005 | 休眠唤醒 / IP 变化后的有界恢复（对应上游 XINT-006） | `NOT RUN` | 断网/切网/休眠唤醒回归脚本与观察记录 |

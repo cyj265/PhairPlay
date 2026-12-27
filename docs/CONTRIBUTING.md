@@ -10,8 +10,8 @@ Thank you for your interest in contributing to PhairPlay! This document explains
 2. **Clone** your fork locally
 3. **Create a branch** for your change: `git checkout -b feature/your-feature-name`
 4. Make your changes following the coding rules below
-5. **Run tests**: `./gradlew test` (must pass)
-6. **Run lint**: `./gradlew lint` (no new errors)
+5. **Run tests**: `./gradlew :app:testFiretvDebugUnitTest :app:testGoogletvDebugUnitTest` (must pass)
+6. **Run quality gates**: `bash scripts/check-structure.sh` and `bash scripts/check-release-consistency.sh` (must pass)
 7. **Commit** with a clear message
 8. **Push** to your fork and **open a Pull Request**
 
@@ -31,9 +31,10 @@ These rules are enforced in code review. PRs that violate them will be asked to 
 
 ### RULE 1 — File Size
 
-No Kotlin source file may exceed **400 lines**.
-
-If you need more than 400 lines for a class, split it into smaller classes following the Single Responsibility Principle. Each class should do one thing and do it well.
+No **new** Kotlin source file may exceed **400 lines**. Legacy files over this limit are frozen in
+[quality/STRUCTURE_BASELINE.txt](quality/STRUCTURE_BASELINE.txt) and may never grow; `scripts/check-structure.sh`
+enforces both rules. If you need more than 400 lines for a class, split it into smaller classes following the
+Single Responsibility Principle. Each class should do one thing and do it well.
 
 ```kotlin
 // BAD: One giant class doing everything
@@ -142,10 +143,12 @@ Before submitting a PR, verify:
 
 - [ ] Code follows all 6 coding rules above
 - [ ] All public methods have unit tests
-- [ ] `./gradlew test` passes with 0 failures
+- [ ] `./gradlew :app:testFiretvDebugUnitTest :app:testGoogletvDebugUnitTest` passes with 0 failures
+- [ ] `bash scripts/check-structure.sh` and `bash scripts/check-release-consistency.sh` pass
 - [ ] `./gradlew lint` passes with no new errors
-- [ ] No file exceeds 400 lines
+- [ ] No new file exceeds 400 lines and no baseline file grew
 - [ ] All classes have KDoc header comments
+- [ ] Evidence level is declared and, for L1/L2 results, recorded in [quality/EVIDENCE-MATRIX.md](quality/EVIDENCE-MATRIX.md)
 - [ ] PR description explains what changed and why
 
 ---
@@ -171,6 +174,16 @@ test: add unit tests for AES-128-CTR decryption
 ```
 
 ---
+
+## v1.1.x Maintenance Workflow
+
+Releases follow the single tag-driven pipeline documented in [quality/MAINTENANCE.md](quality/MAINTENANCE.md).
+Before proposing a change, check:
+
+- [quality/EVIDENCE-MATRIX.md](quality/EVIDENCE-MATRIX.md) — evidence tiers (`automated_fixture` / `protocol_fixture` / `physical_trial` / `NOT RUN`) bound to commits
+- [quality/OPEN-POINTS.md](quality/OPEN-POINTS.md) — open points ranked by user impact and release blockers
+
+Do not claim a device or sender is supported without an L2 `physical_trial` record.
 
 ## Questions?
 

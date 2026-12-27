@@ -7,8 +7,26 @@ on:
     branches: [ "main" ]
 
 jobs:
+  quality-gate:
+    name: Quality gate (consistency + structure)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # Evidence matrix commit references are verified against real git history.
+          fetch-depth: 0
+
+      - name: Check release consistency
+        run: bash scripts/check-release-consistency.sh
+
+      - name: Check source and documentation structure
+        run: bash scripts/check-structure.sh
+
   jvm-tests:
     name: JVM unit tests
+    needs: quality-gate
     runs-on: ubuntu-latest
 
     steps:
@@ -35,25 +53,28 @@ jobs:
       - name: Write local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-      - name: Run JVM unit test suite
-        run: ./gradlew :app:testFiretvDebugUnitTest --stacktrace
+      - name: Run JVM unit test suite (both flavors)
+        run: ./gradlew :app:testFiretvDebugUnitTest :app:testGoogletvDebugUnitTest --stacktrace
 
       # Catches stale instrumented tests (e.g. references to removed view IDs)
       # before they block a release build; no device is required to compile them.
       - name: Compile instrumented tests
         run: ./gradlew :app:compileFiretvDebugAndroidTestKotlin :app:compileGoogletvDebugAndroidTestKotlin --stacktrace
 
-      - name: Upload JVM test report
+      - name: Upload JVM test reports
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: jvm-test-report
-          path: app/build/reports/tests/testFiretvDebugUnitTest/
+          name: jvm-test-reports
+          path: |
+            app/build/reports/tests/testFiretvDebugUnitTest/
+            app/build/reports/tests/testGoogletvDebugUnitTest/
           retention-days: 30
           if-no-files-found: ignore
 
   android-lint:
     name: Android lint (${{ matrix.flavor }})
+    needs: quality-gate
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

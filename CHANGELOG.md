@@ -9,6 +9,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Maintenance
+- 引入 v1.1.x 维护门禁与证据体系：`scripts/check-release-consistency.sh`、`scripts/check-structure.sh`、
+  `docs/quality/EVIDENCE-MATRIX.md`、`docs/quality/OPEN-POINTS.md`、`docs/quality/MAINTENANCE.md`；
+  移除与 CI 冲突的 `scripts/release.sh`，统一以 tag 触发 GitHub Release 为唯一发布链路。
+
+---
+
+## [1.1.7] - 2026-12-19
+
+### Added
+- AirPlay 镜像旋转跟随与数据连接重开存活（P0）：Annex-B NAL 扫描、帧内 SPS 变化判定、数据连接重开不重置 AES-CTR、
+  `videoReconnects` / `videoSpsChanges` 统计、3s 超时释放端口；配套策略与重连单测、仪器测试夹具（P0 实机验证通过）。
+- 恢复默认设置二次确认对话框，补齐中/英/德/法文案。
+
+### Changed
+- RTSP 单槽位加固：`activeClient` 单槽位、`REQUEST_READ_TIMEOUT_MS = 15_000L`，区分首个请求/半截停顿与请求间空闲；
+  切 interleaved RTP 前清除 `soTimeout`（P1 边界 30/30 通过）。
+- 工具链分阶段升级（Stage 0→3）：Gradle 9.6.0、AGP 9.5.3、Kotlin 2.5.0、compileSdk 37、targetSdk 35，
+  AndroidX / 协程 / DataStore / OkHttp 5.5.1 / Media3 1.11.1 等依赖更新；移除 `org.jetbrains.kotlin.android`，
+  迁移 `kotlin.compilerOptions{}`；CI SDK 包同步为 `android-37.0` / `build-tools 36.0.0`。
+- Release 工作流同时构建并发布 FireTV（androidtv）与 GoogleTV 两个 APK，并保持幂等；CI 增加双 flavor androidTest 编译检查。
+
+### Fixed
+- 重写过期的 `MainActivityTest`，适配导航面板 + Fragment 架构；双 flavor 单测与 lint 全绿。
+- README Kotlin 徽章更新为 2.5。
+
+**证据**：`docs/quality/EVIDENCE-MATRIX.md` EV-001 ~ EV-010（p230 / Android 7.1.2 实机验证）。
+
+## [1.1.6] - 2026-11-26
+
+### Fixed
+- AirPlay 出画、RTSP 并发、Miracast 开关与 DLNA 兼容性修复。
+
+## [1.1.5] - 2026-11-26
+
+### Changed
+- 项目 relicensing 为 GPL-3.0，移除 CDDL 许可的 jUPnP 栈，并在 APK 内附带 GPL 与第三方许可声明。
+
+### Fixed
+- `ContextCompat.getColor` 替换 API 23 方法，避免新版 lint 告警。
+
+## [1.1.4] - 2026-11-20
+
+### Fixed
+- DLNA 元数据 XML 数字字符引用解码；回环 HLS 分片 URL 重定向到源站主机。
+
+## [1.1.3] - 2026-11-19
+
+### Fixed
+- 移植上游 AirPlay / Miracast 两项兼容性修复；补充纯音频会话控制连接 EOF 保护单测。
+
+## [1.1.2] - 2026-11-11
+
+### Fixed
+- AirPlay 纯音频会话在控制 socket EOF 后保持存活；清理失效的 Cast V2 参考链接；CI lint 与产物收敛。
+
+## [1.1.1] - 2026-11-09
+
+### Added
+- Miracast 卡顿恢复、IDR 请求与播放诊断；真机截图与 14 秒遥控导航演示；v* tag 自动构建并发布签名 APK。
+
+## [1.1.0] - 2026-11-08
+
+### Added
+- 四协议接收端形态（AirPlay 2、DLNA、Cast V2、Miracast WFD）与通用 universal APK；Miracast 音频队列修剪单测。
+
+### Fixed
+- Miracast 音频延迟修剪、CEA 时序映射与解码器销毁竞态；README 改为面向 Android TV / Google TV 与各类盒子。
+
 ---
 
 ## [1.0.0-beta.1] - 2026-06-14

@@ -48,15 +48,24 @@ adb devices
 ### Full CI Check (same as GitHub Actions)
 
 ```bash
-./gradlew :app:testFiretvDebugUnitTest
-./gradlew :app:lintGoogletvDebug :app:lintFiretvDebug \
-  :app:assembleGoogletvDebug :app:assembleFiretvDebug
+# 1. Quality gate (commit-bound evidence + version consistency + structure)
+bash scripts/check-structure.sh
+bash scripts/check-release-consistency.sh
+
+# 2. Unit tests for both flavors + instrumented test compilation
+./gradlew :app:testFiretvDebugUnitTest :app:testGoogletvDebugUnitTest \
+  :app:compileFiretvDebugAndroidTestKotlin :app:compileGoogletvDebugAndroidTestKotlin
+
+# 3. Android lint for both flavors
+./gradlew :app:lintFiretvDebug :app:lintGoogletvDebug
 ```
 
-GitHub Actions runs the same checks on `main`:
+GitHub Actions runs three jobs on `main` (`quality-gate` → `jvm-tests` + `android-lint`):
 
-- `JVM unit tests`: fast protocol/parser/media-unit coverage through `:app:testFiretvDebugUnitTest`
-- `Android lint & debug APKs`: Android lint and both debug APKs
+- `quality-gate`: release consistency, structure baseline, evidence commit references and release blockers
+- `jvm-tests`: 363 unit tests per flavor (726 total) plus instrumented test compilation
+- `android-lint`: Android lint for both `googletv` and `firetv` flavors
+- On `v*` tags, `release.yml` runs the same gates before building signed APKs
 
 Tests that need real framework behavior use Robolectric, and anything requiring
 hardware (MediaCodec, NsdManager wiring) is exercised on real devices.
@@ -67,13 +76,18 @@ hardware (MediaCodec, NsdManager wiring) is exercised on real devices.
 
 ### Unit Tests
 
-| Test Class | Tests | What Is Verified |
-|---|---|---|
-| `MdnsServiceTest` | 5 | mDNS registration, correct number of services, idempotency, stop behavior, port number |
-| `RtspHandlerTest` | 5 | OPTIONS/RECORD/TEARDOWN responses, callback triggering, unknown method handling, SDP parsing |
-| `VideoDecoderTest` | 4 | Pre-init safety, double-release safety, empty input handling, basic construction |
-| `NetworkUtilsTest` | 5 | Device name reading, fallback behavior, special character sanitization, MAC address format |
-| `MainActivityTest` | 3 | Activity startup, WaitingScreen visibility, StreamingScreen hidden at startup |
+47 test classes / **363 tests per flavor** (726 total across `firetv` and `googletv`), covering
+FairPlay, ALAC, RTSP verbs and timeouts, SDP/plist parsing, DLNA SOAP/SSDP/GENA, Cast V2,
+Miracast WFD/RTP, settings persistence, and `MirrorStreamPolicy` / `MirrorStreamServerReconnectTest`.
+Instrumented tests (4 cases) cover `MirrorStreamServerDeviceTest` (EGL pbuffer + `SurfaceTexture`
+with `assets/land.h264` and `assets/port.h264`) and `MainActivityTest`.
+
+### Evidence Tiers
+
+Test results only count when bound to a commit and an evidence tier. See
+[quality/EVIDENCE-MATRIX.md](quality/EVIDENCE-MATRIX.md) for the v1.1.7 commit-bound matrix
+(`automated_fixture` / `protocol_fixture` / `physical_trial` / `NOT RUN`) and
+[quality/OPEN-POINTS.md](quality/OPEN-POINTS.md) for known gaps ranked by user impact.
 
 ### What Is NOT Unit Tested (and why)
 
@@ -82,8 +96,9 @@ hardware (MediaCodec, NsdManager wiring) is exercised on real devices.
 | MediaCodec H.264 decode | Requires GPU hardware — cannot run on CI | Manual testing on real device (see below) |
 | AudioTrack playback | Requires audio hardware | Manual testing on real device |
 | NsdManager mDNS broadcast | Requires real network stack | Manual testing: observe macOS AirPlay menu |
-| Full RTSP session (network) | Requires real TCP socket pair | Integration tested manually with a Mac |
+| Full RTSP session (network) | Requires real TCP socket pair | Protocol fixture / manual test with a Mac |
 | AES-CTR encryption (end-to-end) | Requires real audio stream | Manual: verify audio plays correctly |
+| 30-minute soak, A/V sync | Requires real sender + long observation | `NOT RUN` — see NV-003 in the evidence matrix |
 
 ---
 

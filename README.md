@@ -192,11 +192,17 @@ cd PhairPlay
 
 ```bash
 ./gradlew :app:compileFiretvDebugKotlin      # 快速类型检查
-./gradlew :app:testFiretvDebugUnitTest       # 单元测试
-./gradlew :app:lintFiretvDebug               # lint
+./gradlew :app:testFiretvDebugUnitTest :app:testGoogletvDebugUnitTest  # 双 flavor 单测（各 363 项）
+./gradlew :app:lintFiretvDebug :app:lintGoogletvDebug                  # 双 flavor lint
+bash scripts/check-structure.sh              # 结构基线 / 文档链接 / 源码规范门禁
+bash scripts/check-release-consistency.sh    # 版本 / CHANGELOG / CI SDK / 证据引用门禁
 ```
 
-代码规范、提交要求见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)；CI 会跑构建、单测和 lint。
+代码规范、提交要求见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)；v1.1.x 维护流程、
+commit-bound 证据矩阵与按损害排序的未闭环清单见
+[docs/quality/MAINTENANCE.md](docs/quality/MAINTENANCE.md)、
+[docs/quality/EVIDENCE-MATRIX.md](docs/quality/EVIDENCE-MATRIX.md) 和
+[docs/quality/OPEN-POINTS.md](docs/quality/OPEN-POINTS.md)。CI 会跑门禁、双 flavor 单测与 lint。
 
 目录速览：
 

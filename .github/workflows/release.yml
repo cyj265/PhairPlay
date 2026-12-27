@@ -1,10 +1,14 @@
-# Release Workflow — builds a signed Android TV APK and attaches it to the
+# Release Workflow — builds signed Android TV APKs and attaches them to the
 # GitHub Release for the pushed tag. Trigger with `git push origin v1.2.3`.
 #
 # The signing keystore never lives in the repository: it is stored as the
 # KEYSTORE_BASE64 Actions secret and decoded into app/ at build time. The
 # password / alias come from the matching secrets, which app/build.gradle.kts
 # reads from environment variables (they win over local.properties).
+#
+# Release is gated by the same consistency + structure checks as CI, so a tag
+# can never be published with a mismatched versionName, missing CHANGELOG
+# section, stale SDK pins, or an open release blocker.
 
 name: Release
 
@@ -17,14 +21,47 @@ permissions:
   contents: write
 
 jobs:
+  verify:
+    name: Release consistency gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check structure and documentation
+        run: bash scripts/check-structure.sh
+
+      - name: Check release consistency
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            bash scripts/check-release-consistency.sh "$TAG_NAME"
+          else
+            bash scripts/check-release-consistency.sh
+          fi
+
+      - name: Verify signing secret is configured
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: test -n "$KEYSTORE_BASE64" || { echo "KEYSTORE_BASE64 secret is missing"; exit 1; }
+
   release:
-    name: Signed androidtv APK
+    name: Signed androidtv + googletv APKs
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -51,7 +88,7 @@ jobs:
           test -n "$KEYSTORE_BASE64" || { echo "KEYSTORE_BASE64 secret is missing"; exit 1; }
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > app/phairplay-signing.jks
 
-      - name: Run unit tests
+      - name: Run unit tests (both flavors)
         run: ./gradlew --no-daemon :app:testFiretvDebugUnitTest :app:testGoogletvDebugUnitTest --stacktrace
 
       - name: Build signed release APKs
@@ -71,6 +108,28 @@ jobs:
           cp app/build/outputs/apk/googletv/release/app-googletv-release.apk \
              "PhairPlay-v${VERSION#v}-googletv.apk"
 
+      - name: Build structured release notes
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          VERSION="${TAG_NAME#v}"
+          {
+            if [ "$REF_TYPE" = "tag" ]; then
+              awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {in_sec=1; next} /^## \[/ {in_sec=0} in_sec {print}' CHANGELOG.md
+            fi
+            echo ""
+            echo "---"
+            echo "### 证据与已知限制"
+            echo "- 证据等级与 commit-bound 实测记录：[EVIDENCE-MATRIX.md](docs/quality/EVIDENCE-MATRIX.md)"
+            echo "- 按损害排序的未闭环问题：[OPEN-POINTS.md](docs/quality/OPEN-POINTS.md)"
+            echo ""
+            echo "### 安装"
+            echo "side-load 与对应设备匹配的 APK："
+            echo "- \`PhairPlay-v${VERSION}-androidtv.apk\` — 通用电视版（Fire TV / Android TV 7.1+ / 各类 Android 盒子）"
+            echo "- \`PhairPlay-v${VERSION}-googletv.apk\` — Google TV / Android TV 10+（官方 Cast Connect）"
+          } > release-notes.md
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -82,20 +141,22 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="$TAG_NAME"
           APK_TV="PhairPlay-v${TAG#v}-androidtv.apk"
           APK_GTV="PhairPlay-v${TAG#v}-googletv.apk"
           PRERELEASE=""
           case "$TAG" in *-*) PRERELEASE="--prerelease" ;; esac
-          # 幂等：Release 可能已经手工创建（或上一次运行已建好），此时只覆盖资产，
+          # 幂等：Release 可能已经手工创建（或上一次运行已建好），此时只覆盖资产与说明，
           # 不让 `gh release create` 撞名失败把整条流水线打成红的。
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG 已存在 → 覆盖上传 $APK_TV 与 $APK_GTV"
+            echo "Release $TAG 已存在 → 覆盖上传 $APK_TV 与 $APK_GTV 并更新说明"
             gh release upload "$TAG" "$APK_TV" "$APK_GTV" --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" "$APK_TV" "$APK_GTV" \
               --title "PhairPlay ${TAG}" \
-              --generate-notes \
+              --notes-file release-notes.md \
               $PRERELEASE
           fi
