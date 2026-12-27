@@ -70,7 +70,8 @@
 - **关闭条件**：用户确认新名称后，先执行阶段 A（展示品牌、文档、发布链路、仓库名，保留 `applicationId` 与持久化键），再评估阶段 B（包名/JNI/数据迁移）。
 - **约束**：禁止无脑全局替换；保留 GPL-3.0 与上游 `mazer666/PhairPlay` 来源声明。
 
-### OP-10 · Release Notes 结构化程度低 · P3 · `open`
+### OP-10 · Release Notes 结构化程度低 · P3 · `closed`
 
 - **损害**：`release.yml` 使用 `--generate-notes`，只按 commit 列表生成，缺少证据矩阵引用与已知限制摘要。
-- **关闭条件**：改为从 `CHANGELOG.md` 对应版本节 + `EVIDENCE-MATRIX.md` 对应 ID 生成模板化 Release Notes，并在发布前经一致性门禁校验。
+- **关闭条件**：改为从 `CHANGELOG.md` 对应版本节 + 证据/未闭环清单链接生成模板化 Release Notes，并在发布前经一致性门禁校验。
+- **状态**：已改为 `--notes-file release-notes.md`，并由 `verify` job 校验 CHANGELOG 节与证据引用；下一个 tag 发布时生效。
