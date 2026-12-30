@@ -196,6 +196,8 @@ cd PhairPlay
 ./gradlew :app:lintFiretvDebug :app:lintGoogletvDebug                  # 双 flavor lint
 bash scripts/check-structure.sh              # 结构基线 / 文档链接 / 源码规范门禁
 bash scripts/check-release-consistency.sh    # 版本 / CHANGELOG / CI SDK / 证据引用门禁
+python3 tools/dlna_probe.py --host <盒子IP>   # DLNA 28 项协议夹具（改协议后复跑）
+python3 tools/airplay_probe.py --host <盒子IP> # AirPlay 31 项握手边界夹具
 ```
 
 代码规范、提交要求见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)；v1.1.x 维护流程、

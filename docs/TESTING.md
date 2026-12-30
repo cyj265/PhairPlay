@@ -89,6 +89,21 @@ Test results only count when bound to a commit and an evidence tier. See
 (`automated_fixture` / `protocol_fixture` / `physical_trial` / `NOT RUN`) and
 [quality/OPEN-POINTS.md](quality/OPEN-POINTS.md) for known gaps ranked by user impact.
 
+### Protocol fixtures (L1, no third-party packages)
+
+After changing RTSP, DLNA SOAP/GENA, or URI policies, run the committed fixtures against a live
+receiver (they use only the Python standard library and exit non-zero on any failure):
+
+```bash
+python3 tools/dlna_probe.py --host <BOX_IP>                 # 28 checks; SSDP discovers LOCATION
+python3 tools/airplay_probe.py --host <BOX_IP>              # 31 checks; add --slow for 15s timeout
+python3 tools/airplay_probe.py --host <BOX_IP> --slow       # ~16s, verifies silent-slot release
+```
+
+Both fixtures are recorded in [quality/EVIDENCE-MATRIX.md](quality/EVIDENCE-MATRIX.md) (EV-011).
+If the receiver is not running, use `--location` for DLNA; fixture results are L1 `protocol_fixture`
+evidence, not L2 `physical_trial` evidence from a real Apple / DLNA sender.
+
 ### What Is NOT Unit Tested (and why)
 
 | Component | Reason | How It's Tested Instead |

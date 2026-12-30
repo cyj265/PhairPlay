@@ -114,3 +114,7 @@ device-test-logs/
 
 /fix-hevc-seccomp.sh
 /review-v83-v94.md
+
+# Python protocol fixtures (tools/*.py) — no bytecode in the repo
+__pycache__/
+*.pyc

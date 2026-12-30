@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 引入 v1.1.x 维护门禁与证据体系：`scripts/check-release-consistency.sh`、`scripts/check-structure.sh`、
   `docs/quality/EVIDENCE-MATRIX.md`、`docs/quality/OPEN-POINTS.md`、`docs/quality/MAINTENANCE.md`；
   移除与 CI 冲突的 `scripts/release.sh`，统一以 tag 触发 GitHub Release 为唯一发布链路。
+- 新增可复现协议夹具 `tools/dlna_probe.py`（28 项）与 `tools/airplay_probe.py`（31 项），
+  替代 P1 阶段的一次性临时脚本，使 EV-005 / EV-006 的 L1 证据可回归复跑（OP-02 关闭）。
 
 ---
 

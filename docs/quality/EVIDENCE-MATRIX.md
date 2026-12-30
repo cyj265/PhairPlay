@@ -30,12 +30,13 @@
 | EV-002 | 仪器测试（镜像解码 + UI） | `physical_trial` | `96099bc` | p230（Phicomm N1，Android 7.1.2 / API 25） | 全量仪器测试 4/4 通过：`MirrorStreamServerDeviceTest`（EGL pbuffer + `SurfaceTexture`，`assets/land.h264` / `port.h264`）与重写后的 `MainActivityTest` | 2026-12-19 |
 | EV-003 | AirPlay 镜像旋转跟随与数据连接重开存活（P0） | `physical_trial` | `ad72a34` | p230（Phicomm N1，Android 7.1.2 / API 25） | Annex-B NAL 扫描 + 帧内 SPS 变化判定；数据连接重开不重置 AES-CTR；实机验证旋转与重连后画面恢复 | 2026-12-19 |
 | EV-004 | P0 策略与重连单元测试 | `automated_fixture` | `ad72a34` | JVM / Robolectric | `MirrorStreamPolicyTest`、`MirrorStreamServerReconnectTest` 通过；3s 超时释放端口，`videoReconnects` / `videoSpsChanges` 统计 | 2026-12-19 |
-| EV-005 | DLNA 连切 / 竞态 / 风暴压测 | `protocol_fixture` | `2e4653b` | 局域网 PC `192.168.10.13` ↔ p230 `192.168.10.2`，DLNA `8899` | 28/28 通过；**夹具未入库**（一次性临时脚本 `p1_dlna_test.py` 已清理）→ 见 OP-02 | 2026-12-19 |
-| EV-006 | AirPlay 握手边界探测 | `protocol_fixture` | `2e4653b` | 局域网 PC ↔ p230，AirPlay `7000` | 30/30 通过（含 503 后 RST、半截请求、请求间空闲）；**夹具未入库**（`p1_airplay_probe_v2.py`）→ 见 OP-02 | 2026-12-19 |
+| EV-005 | DLNA 连切 / 竞态 / 风暴压测 | `protocol_fixture` | `2e4653b` | 局域网 PC `192.168.10.13` ↔ p230 `192.168.10.2`，DLNA `8899` | 28/28 通过；原一次性脚本 `p1_dlna_test.py` 已由 `tools/dlna_probe.py`（28 项）替代并入库，见 EV-011 | 2026-12-19 |
+| EV-006 | AirPlay 握手边界探测 | `protocol_fixture` | `2e4653b` | 局域网 PC ↔ p230，AirPlay `7000` | 30/30 通过（含 503 后 RST、半截请求、请求间空闲）；原一次性脚本 `p1_airplay_probe_v2.py` 已由 `tools/airplay_probe.py`（31 项）替代并入库，见 EV-011 | 2026-12-19 |
 | EV-007 | RTSP 单槽位与读超时加固 | `automated_fixture` | `2e4653b` | JVM + 局域网夹具 | `activeClient` 单槽位；`REQUEST_READ_TIMEOUT_MS = 15_000L`；`CountingInputStream` 区分首个请求/半截停顿与请求间空闲；切 interleaved RTP 前清除 `soTimeout` | 2026-12-19 |
 | EV-008 | 工具链升级（Stage 0→3） | `automated_fixture` | `5a62650` | JDK 17 / Gradle 9.6.0 / AGP 9.5.3 / Kotlin 2.5.0 / compileSdk 37 | 双 flavor 单测与 lint 通过；移除 `org.jetbrains.kotlin.android`，`kotlinOptions{}` 迁移为 `kotlin.compilerOptions{}`；提交链 `cb0123a` → `974c653` → `ed87c9b` → `fd81c16` → `4791669` → `5a62650` | 2026-12-20 |
 | EV-009 | v1.1.7 公开 APK 实机安装与运行 | `physical_trial` | `4cc0485` | p230（Phicomm N1，Android 7.1.2 / API 25，IP `192.168.10.2`），公开 APK `PhairPlay-v1.1.7-androidtv.apk` | 安装后 pid `32613`；`7000` / `8099` / `8899` 监听；`GET /info` 与 DLNA descriptor 均 `200`；`logcat` 无 FATAL | 2026-12-24 |
 | EV-010 | 恢复默认设置二次确认与发布链路修复 | `automated_fixture` | `8f1f7f0` | JVM / `ubuntu-latest` | `SettingsFragment` 二次确认，中/英/德/法文案补齐；Release 工作流双 flavor 构建与上传（`c9b4302`）；CI 增加双 flavor androidTest 编译（`a300fc2`） | 2026-12-24 |
+| EV-011 | 协议夹具入库与本地自检 | `automated_fixture` | `9600b32` | 本机 Python 3 标准库 mock（**非真机**） | `tools/dlna_probe.py` 28/28、`tools/airplay_probe.py` 31/31 全通过；覆盖描述符/SCPD/DIAL/SOAP/GENA/并发风暴与 OPTIONS/info/畸形请求/单槽位 503/半截请求恢复/连切。**真机复跑仍属 `NOT RUN`**（p230 当时未开服务与 ADB） | 2026-12-30 |
 
 ## 明确未验证（NOT RUN）
 
@@ -48,3 +49,4 @@
 | NV-003 | 30 分钟连续镜像稳定性与内存峰值（见 [TESTING.md](../TESTING.md) Scenario 6） | `NOT RUN` | 连续浸泡并记录 `dumpsys meminfo` 与 reconnect 次数 |
 | NV-004 | Windows `Win + K` / Android 无线投屏 Miracast 长稳回归 | `NOT RUN` | 在支持 Wi-Fi Direct 的盒子上补 L2 记录 |
 | NV-005 | 休眠唤醒 / IP 变化后的有界恢复（对应上游 XINT-006） | `NOT RUN` | 断网/切网/休眠唤醒回归脚本与观察记录 |
+| NV-006 | 入库夹具 `tools/dlna_probe.py` / `tools/airplay_probe.py` 在真机上的复跑 | `NOT RUN` | 盒子开启服务与 ADB 后分别执行两份夹具，将结果追加为 L1 记录 |
