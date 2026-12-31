@@ -261,7 +261,7 @@ class MainActivity : AppCompatActivity() {
             // A4: keep the screensaver story honest. BUFFERING, stalls and the end
             // of an item all change the playback state without firing a dedicated
             // callback, so the 2 Hz tick is the cheapest correct place for it.
-            syncDlnaSessionState()
+            syncScreenAwake()
             // A5: only ever reconsider a window we opened for a cast.
             if (isDlnaPlayerVisible) maybeAutoBackoffForCast()
             dlnaDebugHandler.postDelayed(this, 500)
@@ -523,7 +523,7 @@ class MainActivity : AppCompatActivity() {
         // No window, no MediaSession: the screensaver must be allowed back.
         uiWindowFocused = false
         service?.setUiWindowFocused(false)
-        releaseDlnaMediaSession()
+        screenAwake.setAwake(false)
         if (isBound) {
             unbindService(serviceConnection)
             isBound = false
@@ -1038,18 +1038,11 @@ class MainActivity : AppCompatActivity() {
     private var autoOpenUsedForCast = false
 
     /**
-     * v86 / A4 from the fork audit: [FLAG_KEEP_SCREEN_ON] alone did NOT stop this
-     * box's screensaver from kicking in mid-cast. The OEM dream logic does not
-     * just look at the window flag — it asks MediaSessionManager whether *someone*
-     * is playing, and with no MediaSession on screen the TV still dims, the
-     * Surface goes away, and the decoder keeps writing into a dead buffer queue.
-     *
-     * So the flag stays AND we advertise an active MediaSession while the player
-     * runs. [dlnaSessionPlaying] is an edge cache: [setPlaybackState] is not
-     * free and the UI tick runs at 2 Hz, so only real transitions are published.
+     * v86 / A4: [FLAG_KEEP_SCREEN_ON] alone did NOT stop this box's screensaver — its
+     * OEM dream logic asks MediaSessionManager whether someone is playing. T-13 extends
+     * both to every cast surface (AirPlay mirror, photo, audio card), not only DLNA.
      */
-    private var dlnaMediaSession: android.media.session.MediaSession? = null
-    private var dlnaSessionPlaying = false
+    private val screenAwake by lazy { com.phairplay.ui.ScreenAwakeController(this) }
 
     /**
      * v86 / A5 from the fork audit: remembers whether *this* foreground window was
@@ -1101,49 +1094,20 @@ class MainActivity : AppCompatActivity() {
         com.phairplay.util.DebugLog.log("UI", "自动打开播放层（本轮投屏首次）")
     }
 
-    /** Creates the screensaver-blocking MediaSession, once, on the UI thread. */
-    private fun ensureDlnaMediaSession() {
-        if (dlnaMediaSession != null) return
-        runCatching {
-            dlnaMediaSession = android.media.session.MediaSession(this, "PhairPlay DLNA")
-                .apply { isActive = true }
-        }.onFailure { err ->
-            // Losing the session only costs us the screensaver protection;
-            // FLAG_KEEP_SCREEN_ON and everything else keep working.
-            com.phairplay.util.DebugLog.log("UI", "MediaSession 创建失败（屏保防护降级）：${err.message}")
-        }
-        syncDlnaSessionState()
-    }
-
-    private fun releaseDlnaMediaSession() {
-        runCatching { dlnaMediaSession?.release() }
-        dlnaMediaSession = null
-        dlnaSessionPlaying = false
-    }
-
     /**
-     * Publishes play/pause to the system so the TV's own screensaver logic sees
-     * an active playback. Called from the 2 Hz tick: cheap, and it also covers
-     * the states nobody wires an explicit callback for (buffering, stall, end).
+     * T-13: mirrors cast-surface visibility into [screenAwake]. The window flag and the
+     * MediaSession stay on while any full-screen cast surface (or the PIN screen) is up,
+     * and are released when the app returns to its home screen.
      */
-    private fun syncDlnaSessionState() {
-        val session = dlnaMediaSession ?: return
-        val player = service?.dlnaPlayer
-        val playing = player?.playWhenReady == true
-        if (playing == dlnaSessionPlaying) return
-        dlnaSessionPlaying = playing
-        runCatching {
-            session.setPlaybackState(
-                android.media.session.PlaybackState.Builder()
-                    .setState(
-                        if (playing) android.media.session.PlaybackState.STATE_PLAYING
-                        else android.media.session.PlaybackState.STATE_PAUSED,
-                        player?.currentPosition ?: 0L,
-                        1f
-                    )
-                    .build()
-            )
-        }
+    private fun syncScreenAwake() {
+        val awake = streamingContainer.visibility == View.VISIBLE
+        val playing = service?.dlnaPlayer?.playWhenReady == true ||
+            currentAirPlayState == ProtocolState.CONNECTED ||
+            currentCastState == ProtocolState.CONNECTED ||
+            currentMiracastState == ProtocolState.CONNECTED ||
+            currentPhotoFrame != null || currentNowPlaying != null
+        screenAwake.setAwake(awake)
+        screenAwake.setPlaying(awake && playing)
     }
 
     /**
@@ -1376,6 +1340,7 @@ class MainActivity : AppCompatActivity() {
         streamingScreen.visibility = View.VISIBLE
         streamingContainer.visibility = View.VISIBLE
         streamingContainer.bringToFront()
+        syncScreenAwake()
     }
 
     fun showPhotoScreen(photoFrame: PhotoFrame) {
@@ -1402,6 +1367,7 @@ class MainActivity : AppCompatActivity() {
                 "照片解码失败（${photoFrame.bytes.size}B type=${photoFrame.mimeType}），不显示"
             )
         }
+        syncScreenAwake()
     }
 
     /** Shows the audio-only now-playing card (AirPlay audio with no video). */
@@ -1413,6 +1379,7 @@ class MainActivity : AppCompatActivity() {
         nowPlayingScreen.visibility = View.VISIBLE
         streamingContainer.visibility = View.VISIBLE
         streamingContainer.bringToFront()
+        syncScreenAwake()
     }
 
     /**
@@ -1427,6 +1394,7 @@ class MainActivity : AppCompatActivity() {
         pinScreen.visibility = View.GONE
         streamingScreen.visibility = View.VISIBLE
         streamingContainer.visibility = View.GONE
+        syncScreenAwake()
     }
 
     /** Returns the SurfaceView Surface for the VideoDecoder. */
@@ -1711,6 +1679,7 @@ class MainActivity : AppCompatActivity() {
                 currentMiracastState == ProtocolState.CONNECTED -> showStreamingScreen()
             else -> hideStreamingScreen()
         }
+        syncScreenAwake()
     }
 
     /** Shows the AirPlay pairing PIN over the full screen during SRP pair-setup. */
@@ -1722,6 +1691,7 @@ class MainActivity : AppCompatActivity() {
         pinScreen.visibility = View.VISIBLE
         streamingContainer.visibility = View.VISIBLE
         streamingContainer.bringToFront()
+        syncScreenAwake()
     }
 
 
@@ -1846,10 +1816,7 @@ class MainActivity : AppCompatActivity() {
         // later ("UI not in foreground" and all) played at 1920x1080 on the
         // first try. So poll for the real thing instead — [dlnaSurfaceProbe].
         scheduleDlnaSurfaceProbe()
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // The window flag stops the CPU sleeping; the MediaSession stops the
-        // TV's own screensaver. Both are needed — see [dlnaMediaSession].
-        ensureDlnaMediaSession()
+        syncScreenAwake()
         updateDlnaMusicCard()
         updateResumePill()
         // Reveal the playback bar for a few seconds so the key hints are on
@@ -1914,14 +1881,12 @@ class MainActivity : AppCompatActivity() {
         pinScreen.visibility = View.GONE
         streamingContainer.visibility = View.GONE
         updateOverlay()
-        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         dlnaMusicView?.visibility = View.GONE
         musicCardShown = false
         musicArtView?.setSpinning(false)
         updateResumePill()
-        // Nothing is playing behind the home screen any more: handing the screen
-        // back also releases the MediaSession, so the TV may idle again.
-        releaseDlnaMediaSession()
+        // T-13: handing the screen back also releases the MediaSession, so the TV may idle again.
+        syncScreenAwake()
     }
 
     /** Refreshes the DLNA debug HUD with live playback info from ExoPlayer. */
