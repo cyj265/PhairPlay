@@ -597,7 +597,7 @@ open class RtspHandler(
     /** GET /server-info — legacy XML plist of receiver identity for AirPlay video senders. */
     private fun handleServerInfo(request: RtspRequest): RtspResponse {
         val info = mapOf(
-            "deviceid" to com.phairplay.util.NetworkUtils.getMacAddress(),
+            "deviceid" to com.phairplay.util.NetworkUtils.getAdvertisedMac(context),
             // Kept in sync with MdnsService/InfoResponder: single-word features and AppleTV3,1
             // are what mark us as an AirPlay 1 receiver. See MdnsService.AIRPLAY_FEATURES for
             // why claiming AirPlay 2 here sends audio down a path we cannot decrypt.

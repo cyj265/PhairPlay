@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- mDNS 服务名防冲突（上游 `8b64346` / #23）：`_airplay._tcp` 改为以 `<设备名> (AirPlay)` 注册，
+  不再使用裸设备名（Android 14 系统会用设备名注册 `_androidtvremote2._tcp`，同名会让 AirPlay
+  服务被 mDNS 守护进程拒绝，设备在所有 AirPlay 列表里隐身）；注册失败按编号换名重试
+  （`(AirPlay 2)`、`(AirPlay 3)`，最多 3 次）；`_raop._tcp` 沿用同一设备名并按 UTF-8 字节
+  截断到 63 字节以内（规则集中在 `MdnsServiceName`）。
+- `deviceid` 不再广播硬件 MAC 或全设备相同的占位地址 `aa:bb:cc:dd:ee:ff`（上游 `8b64346` /
+  SEC-12）：安装后首次启动生成一个随机本地管理 MAC 并持久化（`phairplay_device_mac`），
+  mDNS TXT `deviceid`、`/info` 的 `deviceID`/`macAddress` 与 `/server-info` 的 `deviceid`
+  统一使用该值。
+
+### Changed
+- 升级后首次启动会生成新的 `deviceid`，发送端需重新选择一次该设备（旧配对缓存随之失效）。
+- Android 14 命名冲突修复以单测/静态验证为主（本机仅 p230 Android 7.1.2），需 Android 14
+  设备复验；p230 验证见 `docs/quality/EVIDENCE-MATRIX.md` EV-016。
+
 ### Security
 - 诊断端口（8099）改为可选设置项，**默认关闭**（OP-01）：关闭时不监听端口；开启时由
   `DiagnosticsGate` 生成并持久化 128 位随机令牌，`DiagnosticsServer` 仅放行回环地址

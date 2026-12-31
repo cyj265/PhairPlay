@@ -23,7 +23,7 @@ object InfoResponder {
         pinRequired: Boolean = false,
         displayName: String = ""
     ): ByteArray {
-        val mac = NetworkUtils.getMacAddress()
+        val mac = NetworkUtils.getAdvertisedMac(context)
         // When PIN access control is on, set the "pairing/PIN required" status bit so the sender runs
         // the SRP pair-setup flow. NOTE: exact flag semantics are sender-version-dependent — verify
         // against macOS and adjust if pairing doesn't trigger.

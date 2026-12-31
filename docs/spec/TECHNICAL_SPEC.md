@@ -28,13 +28,18 @@ Each service registration includes **TXT records** that tell the sender what the
 
 | TXT Key | Value | Meaning |
 |---|---|---|
-| `deviceid` | MAC address (e.g., `aa:bb:cc:dd:ee:ff`) | Unique device identifier |
+| `deviceid` | Random locally administered MAC, generated once per installation | Unique device identifier (same value in `/info` and `/server-info`) |
 | `features` | Bitmask (e.g., `0x5A7FFFF7,0x1E`) | Which AirPlay features are supported |
 | `model` | `AppleTV5,3` | Tells macOS to treat us like an Apple TV |
 | `srcvers` | `220.68` | AirPlay server version |
 | `vv` | `2` | Protocol version 2 |
 | `pi` | UUID string | Persistent device UUID |
 | `pk` | 64-byte hex public key | Ed25519 public key (used in authenticated mode) |
+
+**Instance names (issue #23):** the `_airplay._tcp` instance is named `<device name> (AirPlay)`;
+numbered retries use ` (AirPlay 2)`, ` (AirPlay 3)` … (at most 3 attempts). The `_raop._tcp`
+instance keeps the required `<MAC>@<device name>` form. Both stay within the 63-octet DNS-SD
+label limit; the rules live in `airplay/MdnsServiceName.kt`.
 
 **Android API used:** `android.net.nsd.NsdManager` — Android's built-in mDNS implementation.
 

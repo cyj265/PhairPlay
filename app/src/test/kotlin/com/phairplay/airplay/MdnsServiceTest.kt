@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -165,5 +166,60 @@ class MdnsServiceTest {
         verify(atLeast = 4) {
             mockNsdManager.registerService(any(), NsdManager.PROTOCOL_DNS_SD, any())
         }
+    }
+
+    /**
+     * Test: a failed `_airplay._tcp` registration is retried under the next numbered name
+     * (issue #23), and gives up with ERROR only after the last attempt.
+     */
+    @Test
+    fun `airplay registration failure retries with a different name up to the limit`() {
+        val listeners = mutableListOf<NsdManager.RegistrationListener>()
+        every { mockNsdManager.registerService(any(), NsdManager.PROTOCOL_DNS_SD, any()) } answers {
+            listeners.add(thirdArg())
+        }
+        val states = mutableListOf<com.phairplay.service.ProtocolState>()
+        val service = MdnsService(mockContext, onStateChange = { states.add(it) })
+        service.start()
+        assertEquals("airplay attempt 0 + raop", 2, listeners.size)
+        val info = mockk<android.net.nsd.NsdServiceInfo>(relaxed = true)
+
+        // First failure → retry #1 (new name, new listener).
+        listeners[0].onRegistrationFailed(info, 0)
+        assertEquals(3, listeners.size)
+        assertFalse(states.contains(com.phairplay.service.ProtocolState.ERROR))
+
+        // Second failure → retry #2 (last attempt).
+        listeners[2].onRegistrationFailed(info, 0)
+        assertEquals(4, listeners.size)
+        assertFalse(states.contains(com.phairplay.service.ProtocolState.ERROR))
+
+        // Third failure → no more retries, ERROR is reported.
+        listeners[3].onRegistrationFailed(info, 0)
+        assertEquals(4, listeners.size)
+        assertTrue(states.contains(com.phairplay.service.ProtocolState.ERROR))
+        verify(exactly = 4) {
+            mockNsdManager.registerService(any(), NsdManager.PROTOCOL_DNS_SD, any())
+        }
+    }
+
+    /**
+     * Test: a failed `_raop._tcp` registration reports ERROR and is not retried.
+     */
+    @Test
+    fun `raop registration failure reports error without retry`() {
+        val listeners = mutableListOf<NsdManager.RegistrationListener>()
+        every { mockNsdManager.registerService(any(), NsdManager.PROTOCOL_DNS_SD, any()) } answers {
+            listeners.add(thirdArg())
+        }
+        val states = mutableListOf<com.phairplay.service.ProtocolState>()
+        val service = MdnsService(mockContext, onStateChange = { states.add(it) })
+        service.start()
+
+        // listeners[1] is the RAOP listener (registered after the AirPlay one).
+        listeners[1].onRegistrationFailed(mockk(relaxed = true), 0)
+
+        assertEquals(2, listeners.size)
+        assertTrue(states.contains(com.phairplay.service.ProtocolState.ERROR))
     }
 }
