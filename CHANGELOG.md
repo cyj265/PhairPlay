@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.8] - 2026-12-31
+
 ### Changed
 - 原生层 `libplayfair.so` 的 JNI 边界迁移至 Rust（`rust/playfair-jni`，`#![no_std]`、零外部 crate、
   4 ABI 构建），接管 `FairPlay.nativePlayfairDecrypt`；保留 `USE_RUST_JNI=OFF` 回退旧 C 桥的开关，
