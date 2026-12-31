@@ -2,3 +2,6 @@
 # otherwise `bash scripts/check-*.sh` fails on Linux CI with CRLF line endings.
 *.sh text eol=lf
 .github/workflows/*.yml text eol=lf
+# The structure gate parses this file with bash `read`; a CR from core.autocrlf=true
+# on Windows would leave a trailing \r in every path and fail every baseline lookup.
+docs/quality/STRUCTURE_BASELINE.txt text eol=lf
