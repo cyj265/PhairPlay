@@ -985,26 +985,9 @@ class MainActivity : AppCompatActivity() {
         musicBackdrop?.setArt(null)
     }
 
-    /** Decodes a cover, sampling down so a 3000 px embedded image can't OOM. */
-    private fun decodeArt(bytes: ByteArray): android.graphics.Bitmap? {
-        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= maxArtPx &&
-            bounds.outHeight / (sample * 2) >= maxArtPx
-        ) {
-            sample *= 2
-        }
-        return try {
-            android.graphics.BitmapFactory.decodeByteArray(
-                bytes, 0, bytes.size,
-                android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-            )
-        } catch (t: Throwable) {
-            null
-        }
-    }
+    /** Decodes a cover, sampled down so a 3000 px embedded image can't OOM. */
+    private fun decodeArt(bytes: ByteArray): android.graphics.Bitmap? =
+        com.phairplay.util.SafeBitmapDecoder.decode(bytes, maxEdge = 4096, sampleEdge = maxArtPx)
 
     /** Reads at most [limit] bytes; a cover is never worth an unbounded download. */
     private fun readLimited(input: java.io.InputStream, limit: Int): ByteArray? {
