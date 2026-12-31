@@ -835,59 +835,18 @@ open class RtspHandler(
 
         val streams = req["streams"] as? List<*>
         if (streams != null) {
-            val resStreams = streams.mapNotNull { s ->
-                val stream = s as? Map<*, *> ?: return@mapNotNull null
-                when ((stream["type"] as? Long)?.toInt()) {
-                    110 -> {
-                        val scid = (stream["streamConnectionID"] as? Long) ?: 0L
-                        val dataPort = onMirrorStreamStart(scid)
-                        activeStreamTypes.add(110)
-                        Logger.i("mirror stream type=110 streamConnectionID=$scid dataPort=$dataPort")
-                        mapOf("type" to 110L, "dataPort" to dataPort.toLong())
-                    }
-                    96 -> {
-                        // Realtime-audio stream fields (codec type ct, samples-per-frame spf, latencies, …).
-                        Logger.d("mirror stream type=96 dict: " + stream.entries.joinToString { (k, v) ->
-                            "$k=" + when (v) { is ByteArray -> "${v.size}B"; is List<*> -> "list[${v.size}]"; else -> v.toString() }
-                        })
-                        if (!audioEnabled) {
-                            Logger.i("mirror stream type=96 ignored (audio disabled in settings)")
-                            return@mapNotNull null
-                        }
-                        val sr = (stream["sr"] as? Long)?.toInt() ?: 44100
-                        val ch = (stream["channels"] as? Long)?.toInt() ?: 2
-                        val ct = (stream["ct"] as? Long)?.toInt() ?: 8   // 8 = AAC-ELD (mirror), 4 = AAC-LC, 2 = ALAC
-                        val spf = (stream["spf"] as? Long)?.toInt() ?: 352   // ALAC frameLength (samples/frame)
-                        val (dataPort, controlPort) = onMirrorAudioStart(sr, ch, ct, spf)
-                        activeStreamTypes.add(96)
-                        Logger.i("audio stream type=96 (ct=$ct ${sr}Hz x$ch spf=$spf) dataPort=$dataPort controlPort=$controlPort")
-                        mapOf("type" to 96L, "dataPort" to dataPort.toLong(), "controlPort" to controlPort.toLong())
-                    }
-                    103 -> {
-                        // Buffered (audio-only) AirPlay 2 — accepted + instrumented, but the macOS
-                        // Music stream stays FairPlay-encrypted (undecryptable), so playback is not
-                        // wired. Stream fields (codec ct, audioFormat, shk/shiv, latencies) logged for ref.
-                        Logger.d("buffered audio stream type=103 dict: " + stream.entries.joinToString { (k, v) ->
-                            "$k=" + when (v) { is ByteArray -> "${v.size}B"; is List<*> -> "list[${v.size}]"; else -> v.toString() }
-                        })
-                        if (!audioEnabled) {
-                            Logger.i("buffered audio (type=103) ignored (audio disabled in settings)")
-                            return@mapNotNull null
-                        }
-                        val dataPort = onBufferedAudioStart()
-                        activeStreamTypes.add(103)
-                        Logger.i("buffered audio stream type=103 dataPort=$dataPort")
-                        mapOf("type" to 103L, "dataPort" to dataPort.toLong())
-                    }
-                    else -> {
-                        Logger.i("mirror SETUP stream dict: " + stream.entries.joinToString { (k, v) ->
-                            "$k=" + when (v) { is ByteArray -> "${v.size}B"; else -> v.toString() }
-                        })
-                        null
-                    }
-                }
-            }
+            // A stream that fails to start is left out of the answer instead of failing the whole
+            // SETUP (upstream ec0b20c, #25); only "requested streams, none started" becomes 400.
+            val answer = MirrorSetupStreams(
+                audioEnabled, activeStreamTypes,
+                onMirrorStreamStart, onMirrorAudioStart, onBufferedAudioStart
+            )
+            val resStreams = answer.answer(streams)
             response["streams"] = resStreams
+            if (answer.reject(resStreams.size)) {
+                Logger.e("mirror SETUP failed — none of the requested streams could be started")
+                return RtspResponse(400, "Bad Request", protocol = request.responseProtocol())
+            }
         }
 
         RtspResponse(
