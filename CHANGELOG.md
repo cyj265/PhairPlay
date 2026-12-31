@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.9] - 2026-12-31
+
+### Fixed
+- AirPlay 镜像 FU-A 重组增加 8 MB 上限（上游 `7b5122a` / SEC-03）：单个 RTP 帧此前已有 2 MB
+  上限，但重组缓冲无上限，异常发送端可使进程 OOM；超限时丢弃当前分片与未完成单元并只记录
+  大小，下一个起始分片重新开始。
+- 位图解码统一走 `SafeBitmapDecoder`（上游 `ff993e2` / SEC-02）：AirPlay `/photo`、Now Playing
+  封面与音乐封面解码前先读头部校验（长边 ≤ 4096、像素 ≤ 4096²），再按 `inSampleSize` +
+  RGB_565 解码；12000×12000 的 JPEG 头炸弹被拒绝且不 OOM。
+- 镜像音频双栈绑定（上游 `ec0b20c` / #25）：音频 UDP 端口在 IPv6 与 IPv4 通配地址监听同一端口，
+  iPhone（IPv4）与 Mac（IPv6）均可送达；SETUP 中单条流启动失败不再返回 400 拖垮镜像画面，
+  仅当请求的流全部失败才拒绝。
+- 二进制 plist 改由纯 Kotlin `Bplist00Decoder` 解码：覆盖全部标记、扩展长度与边界校验，拒绝
+  越界偏移、引用环与过深嵌套；dd-plist 仅保留 XML 解析与编码，规避个别 ROM 上 D8 脱糖类缺失
+  导致的 `NoClassDefFoundError`。`SETUP` 仅把输入格式错误映射为 400。
+
+### Changed
+- 上游署名补齐：README 与 `THIRD_PARTY_NOTICES.md` 增加 mazer666/PhairPlay（Apache-2.0）来源
+  声明与许可全文附录（随 APK 打包）；`docs/guides/` 两处旧上游链接改指 `cyj265/PhairPlay`。
+
+### Maintenance
+- 新增 41 个 JVM 单测（`RtpInterleavedTest`、`SafeBitmapDecoderTest`、`AudioUdpSocketTest`、
+  `MirrorSetupStreamsTest`、`Bplist00DecoderTest`）与 1 条仪器测试 `Bplist00DeviceTest`；
+  双 flavor 单测 410×2。抽出 `AudioUdpSocket`、`MirrorSetupStreams`、`SafeBitmapDecoder`、
+  `Bplist00Decoder`；收紧结构基线 `MainActivity` 2516、`RtspHandler` 1204。
+
 ## [1.1.8] - 2026-12-31
 
 ### Changed
