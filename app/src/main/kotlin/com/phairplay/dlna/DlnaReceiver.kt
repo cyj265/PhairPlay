@@ -1,15 +1,10 @@
 package com.phairplay.dlna
 
 import android.content.Context
-import android.net.ConnectivityManager
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
-import android.net.LinkProperties
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
@@ -32,9 +27,7 @@ import com.phairplay.service.PhotoFrame
 import com.phairplay.service.ProtocolState
 import com.phairplay.util.DebugLog
 import com.phairplay.util.Logger
-import com.phairplay.dlna.transport.AndroidStreamServer
 import com.phairplay.dlna.transport.ManualDlnaHttp
-import com.phairplay.dlna.transport.ManualSsdp
 import com.phairplay.util.NetworkUtils
 import okhttp3.Request
 import okhttp3.Response
@@ -996,19 +989,9 @@ class DlnaReceiver(
 
     private var sourceSlowRetries = 0
 
-    private var httpServer: AndroidStreamServer? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    private var manualSsdp: ManualSsdp? = null
-    /**
-     * Port the DLNA control server is actually on: the preferred
-     * [ManualDlnaHttp.CONTROL_PORT] unless something else
-     * already held it, in which case the stream server took an ephemeral one and
-     * the SSDP LOCATION has to say so.
-     */
-    @Volatile
-    private var dlnaHttpPort: Int = ManualDlnaHttp.CONTROL_PORT
-    /** Set while waiting for the box to be handed a LAN IPv4 (see [waitForIpAndStartSsdp]). */
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    /** Description server + SSDP advertiser (server first, then announce — see [DlnaAdvertiser]). */
+    private var discovery: DlnaAdvertiser? = null
 
     /** Registers the UPnP renderer and starts advertising. Must be called on the main thread. */
     fun start() {
@@ -1042,32 +1025,6 @@ class DlnaReceiver(
             multicastLock = wifiManager.createMulticastLock("phairplay_dlna").apply {
                 setReferenceCounted(false)
                 acquire()
-            }
-
-            // Manual SSDP: announce NOTIFY alive + answer M-SEARCH ourselves,
-            // so discovery does not depend on jUPnP's runtime registry lookup
-            // (which misbehaved for HTTP and could equally break discovery).
-            try {
-                val ip = NetworkUtils.getLocalIpv4()
-                if (!ip.isNullOrBlank()) {
-                    manualSsdp = ManualSsdp().apply { start(ip, dlnaHttpPort) }
-                    Logger.i("Manual SSDP started on $ip:1900")
-                } else {
-                    // Do NOT stay silent here: a blank debug card on the box
-                    // is exactly this case. Surface the reason so a remote
-                    // helper can report it back instead of "nothing at all".
-                    DebugLog.ssdpStatus = "等待局域网IP下发…"
-                    DebugLog.log("SSDP", "未获取到局域网IP，Manual SSDP 暂未启动（等待联网）")
-                    Logger.w("Manual SSDP skipped: no LAN IPv4 found — waiting for the box to get an address")
-                    // The box may still be booting / re-connecting: DHCP had not
-                    // handed out an address at start() time. Without this wait
-                    // the SSDP layer stays dead until the user restarts the app,
-                    // i.e. the phone never sees the device on a freshly booted
-                    // N1/box. Watch for the address and start then.
-                    waitForIpAndStartSsdp()
-                }
-            } catch (t: Throwable) {
-                Logger.i("Manual SSDP start failed: ${t.message}")
             }
 
             // H.265 is the format this box actually trips over (the newtv live
@@ -1580,20 +1537,12 @@ class DlnaReceiver(
                 }
             player = exoPlayer
 
-            // Standalone HTTP server: descriptor / SCPD / SOAP / GENA / DIAL are
-            // all answered by ManualDlnaHttp + AndroidUpnpStream. The former
-            // jUPnP registry/router layer only produced 404s and carried a CDDL
-            // dependency, so it is gone. Port fallback and SSDP re-announcement
-            // are preserved exactly as before.
-            val server = AndroidStreamServer(ManualDlnaHttp.CONTROL_PORT)
-            server.start(java.net.InetAddress.getByName("0.0.0.0"))
-            httpServer = server
-            val actualPort = server.getPort()
-            if (actualPort != dlnaHttpPort) {
-                dlnaHttpPort = actualPort
-                manualSsdp?.setHttpPort(actualPort)
-                DebugLog.log("DLNA", "${ManualDlnaHttp.CONTROL_PORT} 已被占用 → 控制服务改用 $actualPort，SSDP 已重新宣告")
-            }
+            // Standalone HTTP server + SSDP (DlnaAdvertiser, T-15): the description server
+            // is bound BEFORE the first announcement, so a LOCATION can never point at a
+            // port nothing serves yet; the advertiser also re-announces after a network loss.
+            val advertiser = DlnaAdvertiser(context, mainHandler)
+            val actualPort = advertiser.start()
+            discovery = advertiser
             val diag = "http=$actualPort manual=descriptor,scpd,soap,gena,dial"
             lastDiagnostic = diag
             DebugLog.registryDiag = diag
@@ -1672,65 +1621,6 @@ class DlnaReceiver(
         // which was invisible from the UI.
         DebugLog.log("DLNA", "接收器已停止：播放器已释放（音频应立即停止）")
         report(ProtocolState.DISABLED)
-    }
-
-    /**
-     * Waits for the box to be handed a LAN IPv4, then starts Manual SSDP.
-     *
-     * On a freshly booted TV box, [start] runs before DHCP answers, and the old
-     * code left SSDP dead until the user restarted the app — the phone never saw
-     * the device. The callback re-reads the address through the same selection
-     * rules as the normal path, so the LOCATION stays on an interface the sender
-     * can actually reach.
-     */
-    private fun waitForIpAndStartSsdp() {
-        try {
-            val cm = context.applicationContext
-                .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val callback = object : ConnectivityManager.NetworkCallback() {
-                override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
-                    val addresses = lp.linkAddresses
-                    val ip = addresses?.firstOrNull { ia ->
-                        val a = ia.address
-                        a is java.net.Inet4Address
-                                && !a.isLoopbackAddress
-                                && !a.isLinkLocalAddress
-                    }?.address?.hostAddress
-                    if (ip.isNullOrBlank()) return
-                    try {
-                        cm.unregisterNetworkCallback(this)
-                    } catch (ignored: Exception) {
-                    }
-                    networkCallback = null
-                    mainHandler.post {
-                        if (!started) return@post
-                        val fresh = NetworkUtils.getLocalIpv4()
-                        if (fresh.isNullOrBlank()) return@post
-                        try {
-                            manualSsdp = ManualSsdp().apply { start(fresh, dlnaHttpPort) }
-                            Logger.i("Manual SSDP started on $fresh:1900（IP 就绪后补启动）")
-                            DebugLog.ssdpStatus = "运行中 (端口 1900)"
-                        } catch (t: Throwable) {
-                            Logger.i("Manual SSDP 补启动失败: ${t.message}")
-                            DebugLog.ssdpStatus = "未启动: ${t.message}"
-                        }
-                    }
-                }
-            }
-            networkCallback = callback
-            cm.registerNetworkCallback(
-                NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
-                    .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
-                    .build(),
-                callback
-            )
-            DebugLog.log("SSDP", "已监听局域网IP下发")
-        } catch (e: Exception) {
-            Logger.w("等待局域网IP失败: ${e.message}")
-            DebugLog.ssdpStatus = "未启动: 未获取到局域网IP"
-        }
     }
 
     /**
@@ -2319,31 +2209,12 @@ class DlnaReceiver(
         mainHandler.removeCallbacks(decoderCooldownRetry)
         mainHandler.removeCallbacks(firstPictureWatchdog)
         lastStopReason = "接收器释放 releaseResources"
-        // Drop the pending "wait for IP" watcher first: it fires once and
-        // checks `started`, so leaving it registered can only resurrect a
-        // socket after this receiver has been torn down.
-        networkCallback?.let { cb ->
-            try {
-                (context.applicationContext
-                    .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
-                    .unregisterNetworkCallback(cb)
-            } catch (ignored: Exception) {
-            }
-        }
-        networkCallback = null
         try {
-            manualSsdp?.stop()
+            discovery?.stop()
         } catch (t: Throwable) {
-            Logger.w("Manual SSDP stop warning: ${t.message}")
+            Logger.w("DLNA discovery stop warning: ${t.message}")
         }
-        manualSsdp = null
-
-        try {
-            httpServer?.stop()
-        } catch (t: Throwable) {
-            Logger.w("DLNA HTTP server stop warning: ${t.message}")
-        }
-        httpServer = null
+        discovery = null
 
         try {
             multicastLock?.release()

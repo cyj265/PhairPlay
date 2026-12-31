@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SEC-12）：安装后首次启动生成一个随机本地管理 MAC 并持久化（`phairplay_device_mac`），
   mDNS TXT `deviceid`、`/info` 的 `deviceID`/`macAddress` 与 `/server-info` 的 `deviceid`
   统一使用该值。
+- DLNA 先启动描述服务再广播 SSDP（上游 `6c35b6f` / `1384548`）：新增 `DlnaAdvertiser` 统一管理
+  描述服务与 SSDP，启动顺序改为 HTTP 就绪后再宣告，控制点不会再拿到尚未服务的 `LOCATION`；
+  网络丢失时停止 SSDP，恢复后（同 IP 或新 IP）自动重新宣告，描述服务不可用时先重建；决策逻辑
+  集中在纯函数 `DlnaReadvertisePlan`。
 
 ### Changed
 - 升级后首次启动会生成新的 `deviceid`，发送端需重新选择一次该设备（旧配对缓存随之失效）。
