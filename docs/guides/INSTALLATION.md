@@ -68,7 +68,7 @@ Use the **Downloader** app (available in the Fire TV app store) to download the 
 ## Method 3: Build from Source
 
 ```bash
-git clone https://github.com/mazer666/PhairPlay.git
+git clone https://github.com/cyj265/PhairPlay.git
 cd PhairPlay
 
 # Build for Google TV

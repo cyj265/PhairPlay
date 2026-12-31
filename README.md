@@ -231,6 +231,9 @@ app/src/main/kotlin/com/phairplay/
 ## 许可与致谢
 
 本项目以 **GNU General Public License v3.0** 发布，见 [LICENSE](LICENSE)。
+项目最初 fork 自 [mazer666/PhairPlay](https://github.com/mazer666/PhairPlay)
+（Apache-2.0，`Copyright 2026 PhairPlay Contributors`），之后经过大量重写与功能扩展；
+Apache-2.0 与 GPL-3.0 兼容，合并后的作品整体按 GPL-3.0 授权。
 AirPlay 2 镜像的 FairPlay 解密实现来自 GPL-3.0 的 RPiPlay，回复表来自
 LGPLv2.1+ 的 shairplay，因此整个作品按 GPL-3.0 授权。
 

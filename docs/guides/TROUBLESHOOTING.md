@@ -74,7 +74,7 @@ This is by design and cannot be changed.
 
 ## Still stuck?
 
-Open a GitHub Issue at `https://github.com/mazer666/PhairPlay/issues` with:
+Open a GitHub Issue at `https://github.com/cyj265/PhairPlay/issues` with:
 - Your TV model and OS version
 - The protocol you were trying to use
 - A description of what happened
