@@ -118,6 +118,8 @@ private class GraceTestHandler(
     context = mockk(relaxed = true),
     audioEnabled = audioEnabled,
     videoSurfaceProvider = { null },
+    // A working audio start: ports 0 now mean "stream unavailable" (upstream ec0b20c).
+    onMirrorAudioStart = { _, _, _, _ -> 5000 to 5001 },
     onStreamingStarted = {},
     onStreamingStopped = onStopped,
     isAudioOnlyFlowing = flowing,

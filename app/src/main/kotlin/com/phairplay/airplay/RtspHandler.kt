@@ -855,8 +855,8 @@ open class RtspHandler(
             contentType = "application/x-apple-binary-plist",
             protocol = request.responseProtocol()
         )
-    } catch (e: Exception) {
-        Logger.e("mirror SETUP failed", e)
+    } catch (e: IllegalArgumentException) {   // malformed input only; internal errors propagate
+        Logger.e("mirror SETUP rejected (bad input)", e)
         RtspResponse(400, "Bad Request", protocol = request.responseProtocol())
     }
 
