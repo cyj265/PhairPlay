@@ -6,7 +6,7 @@
 1204 app/src/main/kotlin/com/phairplay/airplay/RtspHandler.kt
 521 app/src/main/kotlin/com/phairplay/airplay/VideoDecoder.kt
 525 app/src/main/kotlin/com/phairplay/airplay/handshake/AudioStreamServer.kt
-3837 app/src/main/kotlin/com/phairplay/dlna/DlnaReceiver.kt
+3708 app/src/main/kotlin/com/phairplay/dlna/DlnaReceiver.kt
 479 app/src/main/kotlin/com/phairplay/dlna/Ipv4HttpDataSource.kt
 483 app/src/main/kotlin/com/phairplay/miracast/MiracastAudioPlayer.kt
 474 app/src/main/kotlin/com/phairplay/miracast/RtpReceiver.kt

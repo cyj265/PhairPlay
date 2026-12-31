@@ -97,6 +97,11 @@ public class AndroidStreamServer implements Runnable {
         return localPort;
     }
 
+    /** True while the accept loop is running on an open socket (T-15: announce only when serving). */
+    public boolean isServing() {
+        return running && serverSocket != null && !serverSocket.isClosed();
+    }
+
     /** First free port in {@code listenPort+1 … listenPort+PORT_SCAN_SPAN}, else ephemeral. */
     private ServerSocket bindFirstFree(InetAddress bindAddress) throws IOException {
         for (int port = listenPort + 1; port <= listenPort + PORT_SCAN_SPAN; port++) {
