@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SEC-12）：安装后首次启动生成一个随机本地管理 MAC 并持久化（`phairplay_device_mac`），
   mDNS TXT `deviceid`、`/info` 的 `deviceID`/`macAddress` 与 `/server-info` 的 `deviceid`
   统一使用该值。
+- 屏幕常亮/防屏保补全（T-13）：新增 `ScreenAwakeController` 统一管理 `FLAG_KEEP_SCREEN_ON`
+  与 MediaSession，覆盖 DLNA/Cast 播放器、AirPlay 镜像、照片、AirPlay 音频卡片与 PIN 界面；
+  返回首页或退到后台时释放，不再只有 DLNA 播放器常亮。
 
 ### Changed
 - 升级后首次启动会生成新的 `deviceid`，发送端需重新选择一次该设备（旧配对缓存随之失效）。
