@@ -54,6 +54,13 @@ class AppSettingsTest {
     }
 
     @Test
+    fun `default settings keep the diagnostics port off`() {
+        // OP-01: 8099 is opt-in; no token is minted until the switch is turned on.
+        assertFalse(AppSettings.DEFAULT.diagnosticsEnabled)
+        assertEquals("", AppSettings.DEFAULT.diagnosticsToken)
+    }
+
+    @Test
     fun `DISPLAY_NAME_MAX_LENGTH is 63`() {
         assertEquals(63, AppSettings.DISPLAY_NAME_MAX_LENGTH)
     }

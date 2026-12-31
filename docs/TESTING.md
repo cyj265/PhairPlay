@@ -178,7 +178,7 @@ tools/collect-device-logs.sh
 PHAIRPLAY_PACKAGE=com.phairplay.firetv tools/collect-device-logs.sh
 ```
 
-The script writes ADB device details, package info, memory stats, process CPU, and filtered logcat output under `device-test-logs/`.
+The script writes ADB device details, package info, memory stats, process CPU, filtered logcat output, and — when the opt-in diagnostics port is enabled — the 8099 rolling log (`diagnostics-log.txt`, pulled over `adb forward` to loopback, so no token is needed) under `device-test-logs/`.
 
 ### Scenario 1: App Startup (Milestone 1)
 **Goal:** App starts and shows the WaitingScreen without crashing.

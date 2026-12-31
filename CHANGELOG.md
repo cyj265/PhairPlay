@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- 诊断端口（8099）改为可选设置项，**默认关闭**（OP-01）：关闭时不监听端口；开启时由
+  `DiagnosticsGate` 生成并持久化 128 位随机令牌，`DiagnosticsServer` 仅放行回环地址
+  （`adb forward`）或携带令牌的请求（`?token=`、`X-Diag-Token`、`Authorization: Bearer`），
+  其余返回 `401`。设置页「开发者」新增「诊断端口」开关，调试信息弹窗显示带令牌的地址；
+  README 端口表、`tools/collect-device-logs.sh`（经 adb forward 走回环抓取）与
+  `probe/*.py`（可用 `PHAIRPLAY_DIAG_TOKEN`）同步更新。
+
 ## [1.1.9] - 2026-12-31
 
 ### Fixed

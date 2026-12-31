@@ -140,9 +140,15 @@ def stop():
     )
 
 
+def _diag_url(path):
+    """8099 is opt-in and token-gated (OP-01); pass PHAIRPLAY_DIAG_TOKEN when enabled."""
+    tok = os.environ.get("PHAIRPLAY_DIAG_TOKEN", "")
+    return f"http://{BOX_IP}:8099{path}" + (f"?token={tok}" if tok else "")
+
+
 def box_log():
     try:
-        with urlopen(f"http://{BOX_IP}:8099/log", timeout=10) as r:
+        with urlopen(_diag_url("/log"), timeout=10) as r:
             return r.read().decode("utf-8", "replace")
     except Exception as e:
         return f"ERROR {e}"
@@ -150,7 +156,7 @@ def box_log():
 
 def clear_log():
     try:
-        urlopen(f"http://{BOX_IP}:8099/clear", timeout=10).read()
+        urlopen(_diag_url("/clear"), timeout=10).read()
     except Exception:
         pass
 

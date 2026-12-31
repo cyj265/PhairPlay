@@ -14,12 +14,13 @@
 
 ## 按损害排序的清单
 
-### OP-01 · `8099` 诊断端口无鉴权 · P1 · `open`
+### OP-01 · `8099` 诊断端口无鉴权 · P1 · `closed`
 
 - **损害**：同一局域网内任意客户端可读取实时运行日志，可能包含设备名、局域网 IP、配对与连接细节；攻击者无需认证即可观测投屏活动。
 - **证据**：`README.md` 端口表（8099/tcp 只读日志）；`docs/quality/EVIDENCE-MATRIX.md` EV-009（p230 实机监听）。
 - **取舍**：目前它是排障的主要手段（见 `tools/collect-device-logs.sh`），且应用定位为「不联网、无账号」的家庭局域网接收端；加鉴权会提高用户排障门槛。
 - **关闭条件**：提供可关闭的「诊断端口」设置项 + 随机 token 或仅本机/白名单访问，并同步更新 README 与诊断脚本；完成回归后改 `closed`。
+- **状态**：已提供设置项「诊断端口」（默认关），开启时 `DiagnosticsGate` 生成并持久化 128 位随机令牌；`DiagnosticsServer` 仅放行回环（`adb forward`）或携带令牌（`?token=` / `X-Diag-Token` / `Authorization: Bearer`）的请求，其余 `401`。README 端口表、`tools/collect-device-logs.sh`、`probe/*.py` 已同步；p230 真机回归见 EVIDENCE-MATRIX EV-015。
 
 ### OP-02 · P1 协议压测夹具未入库 · P1 · `closed`
 

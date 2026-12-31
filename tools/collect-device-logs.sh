@@ -42,6 +42,19 @@ adb logcat -d -v time \
   'MiracastReceiver:V' \
   > "$OUT_DIR/logcat.txt" || true
 
+# The 8099 diagnostics port is opt-in (Settings -> Developer -> Diagnostics port)
+# and token-gated on the LAN, but loopback answers without a token, so an adb
+# forward is enough to pull the rolling log. Skipped when the port is closed.
+if command -v curl >/dev/null 2>&1; then
+  adb forward tcp:18099 tcp:8099 >/dev/null 2>&1 || true
+  if curl -fsS --max-time 10 "http://127.0.0.1:18099/log" > "$OUT_DIR/diagnostics-log.txt" 2>/dev/null; then
+    echo "Pulled 8099 diagnostics log via adb forward" >> "$OUT_DIR/diagnostics-log.txt"
+  else
+    echo "Diagnostics port (8099) is not serving; enable it in Settings -> Developer -> Diagnostics port" > "$OUT_DIR/diagnostics-log.txt"
+  fi
+  adb forward --remove tcp:18099 >/dev/null 2>&1 || true
+fi
+
 {
   echo "package=$PACKAGE"
   echo "pid=${PID:-not-running}"

@@ -14,6 +14,7 @@ import com.phairplay.BuildConfig
 import com.phairplay.R
 import com.phairplay.settings.AppSettings
 import com.phairplay.settings.SettingsRepository
+import com.phairplay.util.DiagnosticsAuth
 import com.phairplay.util.Logger
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -54,6 +55,7 @@ class SettingsFragment : Fragment() {
     private lateinit var rowPinAuth: View
     private lateinit var rowStartOnBoot: View
     private lateinit var rowDebugOverlay: View
+    private lateinit var rowDiagnostics: View
     private lateinit var rowDebugInfo: View
     private lateinit var rowForceHighRes: View
     private lateinit var textVersionValue: TextView
@@ -94,6 +96,7 @@ class SettingsFragment : Fragment() {
         rowPinAuth          = view.findViewById(R.id.row_pin_auth)
         rowStartOnBoot      = view.findViewById(R.id.row_start_on_boot)
         rowDebugOverlay     = view.findViewById(R.id.row_debug_overlay)
+        rowDiagnostics      = view.findViewById(R.id.row_diagnostics)
         rowDebugInfo        = view.findViewById(R.id.row_debug_info)
         rowForceHighRes     = view.findViewById(R.id.row_force_high_res)
         textVersionValue    = view.findViewById(R.id.text_version_value)
@@ -120,6 +123,7 @@ class SettingsFragment : Fragment() {
         configureToggleRow(rowPinAuth,      R.string.setting_pin_auth,           R.string.setting_pin_auth_subtitle)
         configureToggleRow(rowStartOnBoot,  R.string.setting_start_on_boot,      R.string.setting_start_on_boot_subtitle)
         configureToggleRow(rowDebugOverlay, R.string.setting_debug_overlay,      R.string.setting_debug_overlay_subtitle)
+        configureToggleRow(rowDiagnostics,  R.string.setting_diagnostics,       R.string.setting_diagnostics_subtitle)
         configureToggleRow(rowForceHighRes, R.string.setting_force_high_res,      R.string.setting_force_high_res_subtitle)
 
         textVersionValue.text = BuildConfig.VERSION_NAME
@@ -170,6 +174,7 @@ class SettingsFragment : Fragment() {
         setToggle(rowPinAuth,      settings.airPlayPinAuthEnabled)
         setToggle(rowStartOnBoot,  settings.startOnBoot)
         setToggle(rowDebugOverlay, settings.showDebugOverlay)
+        setToggle(rowDiagnostics,  settings.diagnosticsEnabled)
         setToggle(rowForceHighRes, settings.forceHighResolution)
     }
 
@@ -198,6 +203,20 @@ class SettingsFragment : Fragment() {
         setToggleListener(rowPinAuth)      { enabled -> saveAndRestart { it.copy(airPlayPinAuthEnabled = enabled) } }
         setToggleListener(rowStartOnBoot)  { enabled -> save { it.copy(startOnBoot = enabled) } }
         setToggleListener(rowDebugOverlay) { enabled -> save { it.copy(showDebugOverlay = enabled) } }
+        // Turning diagnostics on mints the access token once; the service start
+        // path reads it back and binds 8099 with it (DiagnosticsGate).
+        setToggleListener(rowDiagnostics)  { enabled ->
+            saveAndRestart {
+                it.copy(
+                    diagnosticsEnabled = enabled,
+                    diagnosticsToken = if (enabled && !DiagnosticsAuth.isUsableToken(it.diagnosticsToken)) {
+                        DiagnosticsAuth.generate()
+                    } else {
+                        it.diagnosticsToken
+                    }
+                )
+            }
+        }
         setToggleListener(rowForceHighRes) { enabled -> save { it.copy(forceHighResolution = enabled) } }
 
         rowReset.setOnClickListener { resetSettings() }
@@ -307,6 +326,9 @@ class SettingsFragment : Fragment() {
             settingsRepository.resetToDefaults()
             val defaults = AppSettings.DEFAULT
             populateUI(defaults)
+            // Restart so defaults take effect now — including closing the diagnostics
+            // port (OP-01) that the toggle had opened.
+            ServiceController.restart(requireContext())
             Logger.i("Settings reset to defaults")
         }
     }
@@ -315,36 +337,43 @@ class SettingsFragment : Fragment() {
      *  Hand-drawn via [TvDialogs.info] — same reason as the display-name dialog. */
     private fun showDebugInfoDialog() {
         val context = requireContext()
-        // The LAN address of the diagnostics port is the part the user has to
-        // retype on a laptop, so it is spelled out rather than left for them to
-        // work out from the interface list below.
-        val lanUrl = com.phairplay.util.NetworkUtils.getLocalIpv4()
-            ?.let { "http://$it:${com.phairplay.util.DiagnosticsServer.PORT}/" }
-            ?: "(未取得局域网地址)"
-        TvDialogs.info(
-            context = context,
-            title = "调试信息",
-            textProvider = {
-                "电脑浏览器打开 $lanUrl 可查看本机日志（/log 为跨重启全文，/tail 为实时）\n\n" +
-                    com.phairplay.util.DebugLog.dump()
-            },
-            actions = listOf(
-                "复制" to {
-                    val clipboard = context.getSystemService(
-                        android.content.Context.CLIPBOARD_SERVICE
-                    ) as android.content.ClipboardManager
-                    // The URL goes too: "how do I get this off the box?" is the
-                    // first question after reading a log on a TV screen.
-                    clipboard.setPrimaryClip(
-                        android.content.ClipData.newPlainText(
-                            "PhairPlay debug", "$lanUrl\n\n${com.phairplay.util.DebugLog.dump()}"
+        viewLifecycleOwner.lifecycleScope.launch {
+            val settings = settingsRepository.settingsFlow.first()
+            // The LAN address (and token, when the port is on) is what the user has
+            // to retype on a laptop, so it is spelled out instead of left for them
+            // to work out from the interface list below.
+            val lanUrl = com.phairplay.util.NetworkUtils.getLocalIpv4()
+                ?.let { "http://$it:${com.phairplay.util.DiagnosticsServer.PORT}/" }
+                ?: "(未取得局域网地址)"
+            val portOn = settings.diagnosticsEnabled && DiagnosticsAuth.isUsableToken(settings.diagnosticsToken)
+            val copyUrl = if (portOn) "$lanUrl?token=${settings.diagnosticsToken}" else lanUrl
+            val hint = if (portOn) {
+                "诊断端口已开启：电脑浏览器打开 $copyUrl 可查看本机日志（/log 为跨重启全文，/tail 为实时）\n\n"
+            } else {
+                "诊断端口已关闭（设置 → 开发者 → 诊断端口 可开启；也可用 tools/collect-device-logs.sh 经 adb 抓取）\n\n"
+            }
+            TvDialogs.info(
+                context = context,
+                title = "调试信息",
+                textProvider = { hint + com.phairplay.util.DebugLog.dump() },
+                actions = listOf(
+                    "复制" to {
+                        val clipboard = context.getSystemService(
+                            android.content.Context.CLIPBOARD_SERVICE
+                        ) as android.content.ClipboardManager
+                        // The URL goes too: "how do I get this off the box?" is the
+                        // first question after reading a log on a TV screen.
+                        clipboard.setPrimaryClip(
+                            android.content.ClipData.newPlainText(
+                                "PhairPlay debug", "$copyUrl\n\n${com.phairplay.util.DebugLog.dump()}"
+                            )
                         )
-                    )
-                    android.widget.Toast.makeText(
-                        context, "已复制到剪贴板", android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
+                        android.widget.Toast.makeText(
+                            context, "已复制到剪贴板", android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
             )
-        )
+        }
     }
 }
