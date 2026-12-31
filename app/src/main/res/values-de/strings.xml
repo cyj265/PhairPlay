@@ -69,6 +69,8 @@
     <string name="setting_mirror_audio">Spiegel-Audio</string>
     <string name="setting_mirror_audio_subtitle">Den Ton des Macs beim Spiegeln wiedergeben</string>
     <string name="setting_start_on_boot">Beim Starten automatisch starten</string>
+    <string name="setting_diagnostics">Diagnose-Port (8099)</string>
+    <string name="setting_diagnostics_subtitle">Logs im LAN bereitstellen; standardmäßig aus, bei Aktivierung mit Token</string>
     <string name="setting_debug_overlay">Debug-Overlay</string>
     <string name="setting_debug_overlay_subtitle">FPS und Latenz auf dem Streaming-Bildschirm anzeigen</string>
     <string name="setting_version">Version</string>

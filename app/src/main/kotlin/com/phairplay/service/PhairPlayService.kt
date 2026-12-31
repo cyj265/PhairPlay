@@ -353,10 +353,9 @@ class PhairPlayService : Service() {
             _serviceState.value = ServiceState.Running
             updateNotification(isRunning = true)
 
-            // Diagnostics live as long as the receivers do: there is nothing to
-            // diagnose before they start, and a listening socket with no receiver
-            // behind it would only be an open door.
-            com.phairplay.util.DiagnosticsServer.start()
+            // Diagnostics live only while enabled AND the receivers run: the port is
+            // opt-in (OP-01) and gated by DiagnosticsGate/DiagnosticsAuth.
+            com.phairplay.util.DiagnosticsGate.apply(settings, settingsRepository)
 
             if (settings.airPlayEnabled)   startAirPlay(settings)
             if (settings.miracastEnabled)  startMiracast(settings)

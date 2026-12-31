@@ -31,14 +31,16 @@ import java.util.concurrent.CopyOnWriteArrayList
  * - `/clear`      — empties both sinks, so a capture has a defined start.
  * - anything else — 404 with the route list.
  *
- * SECURITY, STATED PLAINLY: no authentication, and it answers anything the LAN
- * can reach. That is the trade: the alternative is no diagnostics at all. The
- * payload is this app's own debug text (IPs, SSDP counters, playback URLs) —
- * no media, no credentials, no files from outside `filesDir`. Every route goes
- * through [DebugLog.redactForExport] first, because a signed playback URL *is* a
- * kind of credential and the LAN is not a trusted audience. It listens only
- * while the receiver service is running, which is also the only time there is
- * anything to diagnose.
+ * SECURITY: the port is opt-in (settings "diagnostics port", default OFF — see
+ * [DiagnosticsGate]) and while on it answers only loopback clients (`adb forward
+ * tcp:18099 tcp:8099`) or callers presenting the random per-install token from
+ * [DiagnosticsAuth] (`?token=…`, `X-Diag-Token: …`, `Authorization: Bearer …`).
+ * Everyone else gets 401 before any route runs. The payload is this app's own
+ * debug text (IPs, SSDP counters, playback URLs) — no media, no credentials, no
+ * files from outside `filesDir` — and every route goes through
+ * [DebugLog.redactForExport] first, because a signed playback URL *is* a kind of
+ * credential. It listens only while the receiver service is running, which is
+ * also the only time there is anything to diagnose.
  */
 object DiagnosticsServer {
 
@@ -46,18 +48,19 @@ object DiagnosticsServer {
 
     @Volatile private var server: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
+    @Volatile private var expectedToken: String = ""
     private val clients = CopyOnWriteArrayList<Socket>()
 
     /** True once [start] has a socket bound. */
     fun isRunning(): Boolean = server != null
 
     /**
-     * Binds the port. Idempotent, and a busy port is not fatal — two PhairPlay
-     * processes can coexist briefly during a restart, and dying over a debug
-     * port would be absurd.
+     * Binds the port for the random [token] (see [DiagnosticsAuth]). Idempotent,
+     * and a busy port is not fatal — two PhairPlay processes can coexist briefly
+     * during a restart, and dying over a debug port would be absurd.
      */
     @Synchronized
-    fun start() {
+    fun start(token: String) {
         if (server != null) return
         val socket = try {
             ServerSocket().apply {
@@ -68,6 +71,7 @@ object DiagnosticsServer {
             Logger.w("diagnostics port $PORT unavailable: ${t.message}")
             return
         }
+        expectedToken = token
         server = socket
         acceptThread = Thread({
             while (server === socket) {
@@ -81,13 +85,14 @@ object DiagnosticsServer {
             }
         }, "phairplay-diag").apply { isDaemon = true }
         acceptThread?.start()
-        DebugLog.log("DIAG", "诊断端口已开启 http://<本机IP>:$PORT/ （/ /log /tail /clear）")
+        DebugLog.log("DIAG", "诊断端口已开启 http://<本机IP>:$PORT/?token=… （/ /log /tail /clear；回环地址或令牌放行）")
     }
 
     @Synchronized
     fun stop() {
         val s = server ?: return
         server = null
+        expectedToken = ""
         runCatching { s.close() }
         for (c in clients) runCatching { c.close() }
         clients.clear()
@@ -103,13 +108,32 @@ object DiagnosticsServer {
             val reader = BufferedReader(InputStreamReader(client.getInputStream(), Charsets.UTF_8))
             val requestLine = reader.readLine() ?: return
             // Drain the rest of the request headers so the client does not see
-            // a connection reset before our response arrives.
+            // a connection reset before our response arrives. X-Diag-Token and
+            // Authorization are collected on the way for [DiagnosticsAuth].
+            val headers = HashMap<String, String>()
             while (true) {
                 val l = reader.readLine() ?: break
                 if (l.isEmpty()) break
+                val sep = l.indexOf(':')
+                if (sep > 0) headers[l.substring(0, sep).trim()] = l.substring(sep + 1).trim()
             }
-            val path = requestLine.split(" ").getOrNull(1)?.substringBefore('?') ?: "/"
+            val target = requestLine.split(" ").getOrNull(1) ?: "/"
+            val path = target.substringBefore('?')
             val out = client.getOutputStream()
+            val allowed = DiagnosticsAuth.isAllowed(
+                expectedToken,
+                client.inetAddress?.hostAddress,
+                DiagnosticsAuth.extract(target, headers)
+            )
+            if (!allowed) {
+                plain(
+                    out,
+                    "401 需要访问令牌：/?token=<令牌>（令牌在电视上 设置 → 调试信息 里；本机回环地址可免令牌）\n",
+                    status = "401 Unauthorized"
+                )
+                out.flush()
+                return
+            }
             when (path) {
                 "/", "/dump" -> plain(out, DebugLog.redactForExport(DebugLog.dump()))
                 "/log" -> plain(out, DebugLog.redactForExport(DebugLog.readFile().ifBlank { "(日志为空)" }))

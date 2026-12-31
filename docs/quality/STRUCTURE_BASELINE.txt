@@ -11,6 +11,6 @@
 483 app/src/main/kotlin/com/phairplay/miracast/MiracastAudioPlayer.kt
 474 app/src/main/kotlin/com/phairplay/miracast/RtpReceiver.kt
 433 app/src/main/kotlin/com/phairplay/miracast/WifiDirectManager.kt
-1652 app/src/main/kotlin/com/phairplay/service/PhairPlayService.kt
+1651 app/src/main/kotlin/com/phairplay/service/PhairPlayService.kt
 599 app/src/main/kotlin/com/phairplay/util/MirrorProbe.kt
 413 app/src/test/kotlin/com/phairplay/airplay/RtspHandlerTest.kt

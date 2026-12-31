@@ -93,6 +93,21 @@ data class AppSettings(
      */
     val showDebugOverlay: Boolean = false,
 
+    /**
+     * Whether the LAN diagnostics HTTP server (`8099`) is served.
+     * OFF by default (OP-01): while off nothing binds the port, so a peer on the
+     * LAN cannot observe casting activity. While on, requests need the random
+     * [diagnosticsToken] (or come from loopback via `adb forward`).
+     */
+    val diagnosticsEnabled: Boolean = false,
+
+    /**
+     * Random per-install token for the diagnostics port (32 hex chars). Minted
+     * when the switch is first turned on; blank while the feature has never been
+     * enabled, and cleared by "reset to defaults".
+     */
+    val diagnosticsToken: String = "",
+
     // ─── Video ─────────────────────────────────────────────────────────────
     /**
      * When true, advertise a higher mirroring resolution (1440p) in the AirPlay `/info`

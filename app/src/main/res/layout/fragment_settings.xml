@@ -149,6 +149,11 @@
             android:layout_width="match_parent"
             android:layout_height="72dp" />
 
+        <include layout="@layout/settings_toggle_row"
+            android:id="@+id/row_diagnostics"
+            android:layout_width="match_parent"
+            android:layout_height="72dp" />
+
         <!-- The extra wrapper is what carries the row's focus ring, background and
              72dp hit area; the text column cannot do that on its own. -->
         <LinearLayout

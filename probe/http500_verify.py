@@ -88,13 +88,19 @@ def soap(action, body):
         return f"ERR {e}"
 
 
+def diag_url(path):
+    """8099 is opt-in and token-gated (OP-01); pass PHAIRPLAY_DIAG_TOKEN when enabled."""
+    tok = os.environ.get("PHAIRPLAY_DIAG_TOKEN", "")
+    return f"http://{BOX}:8099{path}" + (f"?token={tok}" if tok else "")
+
+
 def fetch_log():
-    return urlopen(f"http://{BOX}:8099/log", timeout=15).read().decode("utf-8", "replace")
+    return urlopen(diag_url("/log"), timeout=15).read().decode("utf-8", "replace")
 
 
 def clear_log():
     try:
-        urlopen(f"http://{BOX}:8099/clear", timeout=10).read()
+        urlopen(diag_url("/clear"), timeout=10).read()
     except Exception:
         pass
 
