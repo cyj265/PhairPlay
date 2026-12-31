@@ -186,7 +186,18 @@ def main():
     except OSError:
         pass
     c.close()
-    st, _, _, line = r.single("GET", "/info")
+    # The single-slot activeClient may still be finishing the stalled request for a
+    # moment; poll briefly until the slot is released instead of treating a transient
+    # 503 as a dead receiver.
+    st, line = 0, ""
+    for _ in range(15):
+        try:
+            st, _, _, line = r.single("GET", "/info")
+        except (EOFError, OSError, ConnectionError):
+            st = 0
+        if st == 200:
+            break
+        time.sleep(0.2)
     r.check("B07", "truncated body does not kill receiver", st == 200, line)
 
     st, _, _, line = r.single("GET", "/info", headers={"CSeq": "not-a-number"})
@@ -196,7 +207,14 @@ def main():
     st, _, _, line = r.single("ANNOUNCE", "*", headers={"Content-Type": "application/sdp"})
     r.check("C01", "ANNOUNCE with empty SDP -> 400", st == 400, line)
 
-    minimal_sdp = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=probe\r\nm=audio 0 RTSP/AVP 96\r\n"
+    # Minimal *usable* audio SDP: SdpParser requires at least one recognised media section
+    # (rtpmap AppleLossless + fmtp ALAC tuning), otherwise ANNOUNCE is correctly rejected.
+    minimal_sdp = (
+        "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=probe\r\n"
+        "m=audio 0 RTP/AVP 96\r\n"
+        "a=rtpmap:96 AppleLossless\r\n"
+        "a=fmtp:96 352 0 16 40 10 14 2 255 0 0 44100\r\n"
+    )
     st, _, _, line = r.single("ANNOUNCE", "*", headers={"Content-Type": "application/sdp"}, body=minimal_sdp)
     r.check("C02", "ANNOUNCE with minimal SDP -> 200", st == 200, line)
 

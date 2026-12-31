@@ -23,6 +23,7 @@ import com.phairplay.service.Protocol
 import com.phairplay.service.ProtocolState
 import com.phairplay.service.ServiceController
 import com.phairplay.service.ServiceState
+import com.phairplay.settings.SettingsRepository
 import com.phairplay.util.Logger
 import com.phairplay.util.NetworkUtils
 import kotlinx.coroutines.flow.collectLatest
@@ -77,6 +78,14 @@ class HomeFragment : Fragment() {
     /** Per-protocol session flags driving the page title (see [updateHomeTitle]). */
     private var airPlayConnected = false
     private var dlnaConnected = false
+    /** Latest ProtocolState per card, kept so a service stop/start can re-render them. */
+    private var airPlayState = ProtocolState.DISABLED
+    private var miracastState = ProtocolState.DISABLED
+    private var castState = ProtocolState.DISABLED
+    private var dlnaState = ProtocolState.DISABLED
+    /** True while the service itself is stopped (DISABLED then means "service off", not "switch off"). */
+    private var serviceStopped = false
+    private lateinit var settingsRepository: SettingsRepository
     private lateinit var btnStart: Button
     private lateinit var btnStop: Button
     private lateinit var btnRestart: Button
@@ -89,7 +98,8 @@ class HomeFragment : Fragment() {
         bindViews(view)
         configureProtocolCards()
         configureButtons()
-        showDeviceName()
+        settingsRepository = SettingsRepository(requireContext())
+        observeDisplayName()
     }
 
     override fun onStart() {
@@ -168,11 +178,24 @@ class HomeFragment : Fragment() {
     }
 
     /**
-     * Shows the device's AirPlay name on the HomeScreen so the user knows
+     * Shows the device's AirPlay/DLNA name on the HomeScreen so the user knows
      * what to look for in their sender's picker.
+     *
+     * Reads the same effective name the receivers advertise: the user-configured
+     * display name when set, otherwise the Android device name. Reading only the
+     * system name made the home screen keep showing the old name after a rename
+     * even though mDNS/SSDP had switched to the new one.
      */
-    private fun showDeviceName() {
-        val name = NetworkUtils.getDeviceName(requireContext())
+    private fun observeDisplayName() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            settingsRepository.settingsFlow.collectLatest { settings ->
+                showDeviceName(settings.effectiveDisplayName)
+            }
+        }
+    }
+
+    private fun showDeviceName(displayName: String = "") {
+        val name = displayName.trim().ifEmpty { NetworkUtils.getDeviceName(requireContext()) }
         textDeviceName.text = getString(R.string.home_device_visible_as, name)
     }
 
@@ -191,19 +214,27 @@ class HomeFragment : Fragment() {
         }
         viewLifecycleOwner.lifecycleScope.launch {
             svc.airPlayState.collectLatest { state ->
+                airPlayState = state
                 airPlayConnected = state == ProtocolState.CONNECTED
                 updateProtocolCard(cardAirPlay, state)
                 updateHomeTitle()
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
-            svc.miracastState.collectLatest { state -> updateProtocolCard(cardMiracast, state) }
+            svc.miracastState.collectLatest { state ->
+                miracastState = state
+                updateProtocolCard(cardMiracast, state)
+            }
         }
         viewLifecycleOwner.lifecycleScope.launch {
-            svc.castState.collectLatest { state -> updateProtocolCard(cardCast, state) }
+            svc.castState.collectLatest { state ->
+                castState = state
+                updateProtocolCard(cardCast, state)
+            }
         }
         viewLifecycleOwner.lifecycleScope.launch {
             svc.dlnaState.collectLatest { state ->
+                dlnaState = state
                 dlnaConnected = state == ProtocolState.CONNECTED
                 updateProtocolCard(cardDlna, state)
                 updateHomeTitle()
@@ -232,6 +263,17 @@ class HomeFragment : Fragment() {
         }
         textServiceState.setText(textRes)
         dotServiceState.background.setTint(ContextCompat.getColor(requireContext(), colorRes))
+        // A stopped service reports every protocol as DISABLED. Re-render the
+        // cards so they say "service stopped" instead of wrongly telling the
+        // user the protocol switch in Settings is off.
+        val stopped = state is ServiceState.Stopped
+        if (stopped != serviceStopped) {
+            serviceStopped = stopped
+            updateProtocolCard(cardAirPlay, airPlayState)
+            updateProtocolCard(cardMiracast, miracastState)
+            updateProtocolCard(cardCast, castState)
+            updateProtocolCard(cardDlna, dlnaState)
+        }
     }
 
     /**
@@ -245,11 +287,17 @@ class HomeFragment : Fragment() {
         val stateText = card.findViewById<TextView>(R.id.text_protocol_state)
         val detail = card.findViewById<TextView>(R.id.text_protocol_detail)
 
-        val (stateRes, colorRes, detailRes) = when (state) {
-            ProtocolState.DISABLED    -> Triple(R.string.protocol_state_disabled,    R.color.status_disabled,  R.string.protocol_detail_disabled)
-            ProtocolState.ADVERTISING -> Triple(R.string.protocol_state_advertising, R.color.status_running,   R.string.protocol_detail_waiting)
-            ProtocolState.CONNECTED   -> Triple(R.string.protocol_state_connected,   R.color.status_running,   R.string.home_protocol_detail_connected)
-            ProtocolState.ERROR       -> Triple(R.string.protocol_state_error,       R.color.status_stopped,   R.string.protocol_detail_error)
+        val (stateRes, colorRes, detailRes) = when {
+            state == ProtocolState.DISABLED && serviceStopped ->
+                Triple(R.string.service_state_stopped, R.color.status_stopped, R.string.protocol_detail_service_stopped)
+            state == ProtocolState.DISABLED ->
+                Triple(R.string.protocol_state_disabled, R.color.status_disabled, R.string.protocol_detail_disabled)
+            state == ProtocolState.ADVERTISING ->
+                Triple(R.string.protocol_state_advertising, R.color.status_running, R.string.protocol_detail_waiting)
+            state == ProtocolState.CONNECTED ->
+                Triple(R.string.protocol_state_connected, R.color.status_running, R.string.home_protocol_detail_connected)
+            else ->
+                Triple(R.string.protocol_state_error, R.color.status_stopped, R.string.protocol_detail_error)
         }
 
         stateText.setText(stateRes)

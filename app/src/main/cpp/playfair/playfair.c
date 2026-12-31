@@ -10,8 +10,14 @@ void x_xor(unsigned char* in, unsigned char* out, int blocks);
 
 extern unsigned char default_sap[];
 
-void playfair_decrypt(unsigned char* message3, unsigned char* cipherText, unsigned char* keyOut)
+int playfair_decrypt(unsigned char* message3, unsigned char* cipherText, unsigned char* keyOut)
 {
+	if (message3 == 0 || cipherText == 0 || keyOut == 0)
+		return -1;
+	/* message3[12] selects one of the four key-message layouts; anything else would
+	 * index message_key[]/message_iv[] out of bounds in decryptMessage(). */
+	if (message3[12] > 3)
+		return -1;
 	unsigned char* chunk1 = &cipherText[16];
 	unsigned char* chunk2 = &cipherText[56];
 	int i;
@@ -27,5 +33,6 @@ void playfair_decrypt(unsigned char* message3, unsigned char* cipherText, unsign
 	}
 	x_xor(keyOut, keyOut, 1);
 	z_xor(keyOut, keyOut, 1);
+	return 0;
 }
 

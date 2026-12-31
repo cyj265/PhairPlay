@@ -9,12 +9,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- 原生层 `libplayfair.so` 的 JNI 边界迁移至 Rust（`rust/playfair-jni`，`#![no_std]`、零外部 crate、
+  4 ABI 构建），接管 `FairPlay.nativePlayfairDecrypt`；保留 `USE_RUST_JNI=OFF` 回退旧 C 桥的开关，
+  构建需 Rust stable 与 4 个 Android target（见 README）。CI 与 Release 工作流同步安装 Rust 工具链。
+- 以 `app/src/main/cpp/jni_anchor.c` 显式引用 Rust JNI 符号并配合 `--gc-sections`，避免 `--whole-archive`
+  拉入 Rust std / backtrace 导致 `.so` 膨胀（arm64 `libplayfair.so` 约 174 KB）。
+
+### Fixed
+- 修复 `app/src/main/cpp/playfair/sap_hash.c` 中 `buffer3[132]` 未初始化读取的 C 侧未定义行为
+  （`garble()` 会读取未写入索引）；显式零初始化 `buffer1[210]` 与 `buffer3[132]`，
+  使 Rust 桥与旧 C 桥的 4 组 PlayFair golden 向量逐字节一致。
+- PlayFair 入口校验 `message3[12]` 合法 mode（0–3），非法值返回失败而不是越界读；
+  测试向量改用合法 mode 并重采 4 组 golden，新增 `playfairRejectsInvalidModeByte` 仪器断言。
+- AirPlay 单槽位竞态：`ClientSlotGate` 在锁内分配/等待槽位（250 ms 宽限），
+  控制连接断开后立刻重连不再被误判为第二个客户端而返回 503。
+- DLNA 续播位置：`PendingSeek` 把暂存 Seek 绑定到 URI，暂停超过 60 s 释放解码槽后
+  点「继续播放」从原位置续播，不再回到 0 秒。
+- DLNA 死端口/超时：`SourceConnectionErrorPolicy` 对连接类失败立即报错（不再按默认策略重试），
+  错误分支明确 `STOPPED / ERROR_OCCURRED` 并提示片源不可达，不再长时间停在 PLAYING/OK。
+- 设备名称：首页与 AirPlay `/info` 的 `name` 读取设置中的自定义名称；设置页改名/恢复默认后
+  立即重启接收器，mDNS（AirPlay/RAOP/Cast）与 `/info` 同步生效，无需手动重启。
+- 首页协议卡在服务停止时显示「已停止 / 服务已停止，请点『启动』」，不再误报「已停用 / 请在设置中启用」。
+- 播放器隐藏后左侧按钮文案在暂停后立即变为「继续播放（已暂停）」；冷启动时补发
+  `setUiWindowFocused`，不再出现「UI 已 resume 但窗口没有焦点」的日志刷屏。
+- AirPlay 镜像解码增加软件解码回落（`AvcDecoderFactory`：默认解码器 → 平台软解 →
+  `OMX.google.h264.decoder`），硬解被 ROM 杀掉后不再直接失败。
+- 协议夹具适配真机行为：`tools/dlna_probe.py` 跟随 SSDP LOCATION 端口（8899 占用时回退 8900）、
+  A08 接受带 `UPnPError` 的 HTTP 500/501；`tools/airplay_probe.py` C02 使用最小可用 ALAC SDP、
+  B07 轮询等待单槽位释放。
+
 ### Maintenance
 - 引入 v1.1.x 维护门禁与证据体系：`scripts/check-release-consistency.sh`、`scripts/check-structure.sh`、
   `docs/quality/EVIDENCE-MATRIX.md`、`docs/quality/OPEN-POINTS.md`、`docs/quality/MAINTENANCE.md`；
   移除与 CI 冲突的 `scripts/release.sh`，统一以 tag 触发 GitHub Release 为唯一发布链路。
-- 新增可复现协议夹具 `tools/dlna_probe.py`（28 项）与 `tools/airplay_probe.py`（31 项），
+- 新增可复现协议夹具 `tools/dlna_probe.py`（入库版 27 项）与 `tools/airplay_probe.py`（31 项），
   替代 P1 阶段的一次性临时脚本，使 EV-005 / EV-006 的 L1 证据可回归复跑（OP-02 关闭）。
+- 新增 `NativeBridgeDeviceTest` on-device golden 等价性门禁（4 个 JNI 接口）；
+  在 p230（Android 7.1.2 / API 25，IP `192.168.10.11`）完成 Rust 桥 4/4 仪器测试、
+  DLNA 27/27 与 AirPlay 31/31 真机夹具复跑（EV-012，NV-006 关闭）。
 
 ---
 

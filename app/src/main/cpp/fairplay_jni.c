@@ -32,10 +32,13 @@ Java_com_phairplay_airplay_handshake_FairPlay_nativePlayfairDecrypt(
     }
 
     unsigned char out[OUTPUT_LEN];
-    playfair_decrypt((unsigned char*) km, (unsigned char*) ct, out);
+    int rc = playfair_decrypt((unsigned char*) km, (unsigned char*) ct, out);
 
     (*env)->ReleaseByteArrayElements(env, keyMessage, km, JNI_ABORT);
     (*env)->ReleaseByteArrayElements(env, cipher, ct, JNI_ABORT);
+    if (rc != 0) {
+        return NULL;
+    }
 
     jbyteArray result = (*env)->NewByteArray(env, OUTPUT_LEN);
     if (result != NULL) {

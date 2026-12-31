@@ -40,6 +40,7 @@
 
     <!-- ── Protocol card detail lines ──────────────────────────── -->
     <string name="protocol_detail_disabled">Enable in Settings</string>
+    <string name="protocol_detail_service_stopped">Service stopped — tap Start</string>
     <string name="protocol_detail_waiting">Waiting for sender…</string>
     <!-- %1$s = sender display name -->
     <string name="protocol_detail_connected">Streaming from %1$s</string>

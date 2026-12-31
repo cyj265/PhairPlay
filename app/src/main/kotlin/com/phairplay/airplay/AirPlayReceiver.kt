@@ -211,7 +211,7 @@ class AirPlayReceiver(
 
     private fun startRtspHandler() {
         rtspHandler = RtspHandler(
-            context = context,
+            context = context, displayName = displayName,
             displayWidth = mirrorWidth,
             displayHeight = mirrorHeight,
             audioEnabled = audioEnabled,

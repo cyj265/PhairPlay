@@ -89,7 +89,9 @@ open class RtspHandler(
     private val requestReadTimeoutMs: Int = REQUEST_READ_TIMEOUT_MS,
     /** Grace-guard cadence and silence window. Defaults are the shipped values; tests shrink them. */
     private val audioOnlyGraceTickMs: Long = AUDIO_ONLY_GRACE_TICK_MS,
-    private val audioOnlyGraceSilenceMs: Long = AUDIO_ONLY_GRACE_SILENCE_MS
+    private val audioOnlyGraceSilenceMs: Long = AUDIO_ONLY_GRACE_SILENCE_MS,
+    /** User-configured device name; blank falls back to the Android device name. */
+    private val displayName: String = ""
 ) {
 
     // ─── Legacy AirPlay SRP PIN pairing (only used when pinAuthEnabled) ───────
@@ -104,12 +106,8 @@ open class RtspHandler(
 
     private var serverSocket: ServerSocket? = null
 
-    @Volatile
-    private var activeClient: Socket? = null
-
-    /** Thread serving [activeClient] (null between sessions). */
-    @Volatile
-    private var clientWorker: Thread? = null
+    /** Single-client slot; a reconnecting sender gets a short grace to outwait teardown. */
+    private val slot = ClientSlotGate()
 
     /** True while the RTSP server is accepting. `internal` so unit tests can stand it up without a socket. */
     @Volatile
@@ -183,15 +181,14 @@ open class RtspHandler(
     fun stop() {
         running = false
         stopAudioOnlyGrace(release = false)
+        val previousClient = slot.clear()
         try {
-            activeClient?.close()
+            previousClient?.close()
             serverSocket?.close()
         } catch (e: Exception) {
             Logger.e("Error closing RTSP sockets (non-fatal)", e)
         }
-        activeClient = null
         serverSocket = null
-        clientWorker = null
         Logger.i("RTSP handler stopped")
     }
 
@@ -231,15 +228,15 @@ open class RtspHandler(
 
                 // Only one connection is ever *handled*: the session state (pairing, FairPlay,
                 // SDP, stream types) is per-connection and single-session by design. A second
-                // connection therefore gets an immediate 503 instead of waiting in the backlog.
-                if (activeClient != null && !activeClient!!.isClosed) {
+                // connection therefore gets a 503 instead of waiting in the backlog; a sender
+                // that reconnects immediately after closing gets a short grace in claim().
+                if (!slot.claim(clientSocket)) {
                     Logger.w("Rejecting second client — already streaming")
                     sendServiceUnavailable(clientSocket)
                     clientSocket.close()
                     continue
                 }
 
-                activeClient = clientSocket
                 // WHY A WORKER THREAD: handleClient() blocks on read() for the whole life of the
                 // session. Running it inline stopped this loop from calling accept(), so a sender's
                 // side-channel /info probe sat unanswered until its 8 s timeout (measured on the
@@ -259,7 +256,7 @@ open class RtspHandler(
     private fun startClientWorker(socket: Socket) {
         val worker = Thread({ handleClient(socket) }, "AirPlay-RTSP-client")
         worker.isDaemon = true
-        clientWorker = worker
+        slot.bindWorker(worker)
         worker.start()
     }
 
@@ -334,10 +331,10 @@ open class RtspHandler(
         } finally {
             Logger.i("Client disconnected")
             socket.close()
-            activeClient = null
-            // Only clear the slot if it is still ours: a new connection may already have taken it.
-            if (clientWorker === Thread.currentThread()) clientWorker = null
+            // Clean up session state before opening the slot: a reconnect waiting in
+            // slot.claim() must not start resetting state underneath this teardown.
             handleControlConnectionClosed()
+            slot.release(socket)
         }
     }
 
@@ -664,7 +661,9 @@ open class RtspHandler(
     private fun handleInfo(request: RtspRequest): RtspResponse = RtspResponse(
         statusCode = 200,
         statusMessage = "OK",
-        bodyBytes = InfoResponder.build(context, displayWidth, displayHeight, pinRequired = pinAuthEnabled),
+        bodyBytes = InfoResponder.build(
+            context, displayWidth, displayHeight, pinRequired = pinAuthEnabled, displayName = displayName
+        ),
         contentType = "application/x-apple-binary-plist",
         protocol = request.responseProtocol()
     )
@@ -1206,6 +1205,7 @@ open class RtspHandler(
 
         /** Read timeout for a fresh connection's first request or for a stalled, half-sent request. */
         private const val REQUEST_READ_TIMEOUT_MS = 15_000
+
         private const val OCTET_STREAM = "application/octet-stream"
         private const val TIMING_PORT = 6002   // matches TimingHandler's UDP NTP port
         private const val SESSION_ID = "PhairPlaySession"

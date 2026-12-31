@@ -196,8 +196,16 @@ cd PhairPlay
 ./gradlew :app:lintFiretvDebug :app:lintGoogletvDebug                  # 双 flavor lint
 bash scripts/check-structure.sh              # 结构基线 / 文档链接 / 源码规范门禁
 bash scripts/check-release-consistency.sh    # 版本 / CHANGELOG / CI SDK / 证据引用门禁
-python3 tools/dlna_probe.py --host <盒子IP>   # DLNA 28 项协议夹具（改协议后复跑）
+python3 tools/dlna_probe.py --host <盒子IP>   # DLNA 27 项协议夹具（改协议后复跑）
 python3 tools/airplay_probe.py --host <盒子IP> # AirPlay 31 项握手边界夹具
+```
+
+原生层 `libplayfair.so` 的 JNI 边界已迁移至 Rust（`rust/playfair-jni`，`no_std` 零外部 crate），
+构建需安装 Rust stable 与 4 个 Android 目标：
+
+```bash
+rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+# 如需回退旧 C 桥：USE_RUST_JNI=OFF ./gradlew :app:assembleFiretvDebug
 ```
 
 代码规范、提交要求见 [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)；v1.1.x 维护流程、

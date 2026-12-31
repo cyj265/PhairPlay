@@ -270,14 +270,16 @@ class SettingsFragment : Fragment() {
             hint = getString(R.string.setting_display_name_dialog_hint),
             maxLength = AppSettings.DISPLAY_NAME_MAX_LENGTH,
             onConfirm = { newName ->
-                save { it.copy(displayName = newName) }
+                // Restart receivers so mDNS/SSDP and /info switch to the new name
+                // right away instead of only after a manual Restart tap.
+                saveAndRestart { it.copy(displayName = newName) }
                 textDisplayNameValue.text = newName.ifEmpty {
                     getString(R.string.setting_display_name_system_default)
                 }
                 Logger.i("Display name updated to: '${newName.ifEmpty { "(system default)" }}'")
             },
             onReset = {
-                save { it.copy(displayName = "") }
+                saveAndRestart { it.copy(displayName = "") }
                 textDisplayNameValue.text = getString(R.string.setting_display_name_system_default)
                 Logger.i("Display name reset to system default")
             }

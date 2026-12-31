@@ -38,6 +38,7 @@
 
     <!-- ── 协议卡片详情 ────────────────────────────────────────── -->
     <string name="protocol_detail_disabled">请在设置中启用</string>
+    <string name="protocol_detail_service_stopped">服务已停止，请点「启动」</string>
     <string name="protocol_detail_waiting">等待投屏设备…</string>
     <!-- %1$s = 投屏设备名称 -->
     <string name="protocol_detail_connected">正在接收 %1$s 的投屏</string>

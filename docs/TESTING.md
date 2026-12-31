@@ -95,12 +95,31 @@ After changing RTSP, DLNA SOAP/GENA, or URI policies, run the committed fixtures
 receiver (they use only the Python standard library and exit non-zero on any failure):
 
 ```bash
-python3 tools/dlna_probe.py --host <BOX_IP>                 # 28 checks; SSDP discovers LOCATION
+python3 tools/dlna_probe.py --host <BOX_IP>                 # 27 checks; SSDP discovers LOCATION
 python3 tools/airplay_probe.py --host <BOX_IP>              # 31 checks; add --slow for 15s timeout
 python3 tools/airplay_probe.py --host <BOX_IP> --slow       # ~16s, verifies silent-slot release
 ```
 
-Both fixtures are recorded in [quality/EVIDENCE-MATRIX.md](quality/EVIDENCE-MATRIX.md) (EV-011).
+Both fixtures are recorded in [quality/EVIDENCE-MATRIX.md](quality/EVIDENCE-MATRIX.md) (EV-011, EV-012).
+The DLNA fixture follows the port advertised in SSDP LOCATION, so it also works when the
+receiver falls back from 8899 to another port.
+
+### Native JNI bridge equivalence (on-device instrumented test)
+
+The JVM unit tests do not load native libraries. After changing `rust/playfair-jni` or
+`app/src/main/cpp/playfair`, run the golden-vector test on a real device:
+
+```bash
+./gradlew :app:assembleFiretvDebug :app:assembleFiretvDebugAndroidTest
+adb install -r app/build/outputs/apk/firetv/debug/app-firetv-debug.apk
+adb install -r app/build/outputs/apk/androidTest/firetv/debug/app-firetv-debug-androidTest.apk
+adb shell am instrument -w -r \
+  -e class com.phairplay.airplay.handshake.NativeBridgeDeviceTest \
+  com.phairplay.firetv.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+It asserts byte-for-byte PlayFair output against golden vectors captured from the legacy C
+bridge, plus ALAC init/decode boundary behaviour.
 If the receiver is not running, use `--location` for DLNA; fixture results are L1 `protocol_fixture`
 evidence, not L2 `physical_trial` evidence from a real Apple / DLNA sender.
 

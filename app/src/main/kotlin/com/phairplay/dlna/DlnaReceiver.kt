@@ -781,15 +781,8 @@ class DlnaReceiver(
         if (started) runStart(uri, audioOnly = true)
     }
 
-    /**
-     * A Seek that arrived before the pipeline reached READY. Senders poll and
-     * re-issue Seek(≈resume position) right after Play; executing it while the
-     * HLS loader is still fetching the first segments aborts those in-flight
-     * loads (manifest/keys/segments) and can leave the item stuck in
-     * BUFFERING. Parked here and applied by the STATE_READY handler.
-     */
-    @Volatile
-    private var pendingSeekMs: Long = -1L
+    /** Seek parked until READY (or the matching uri starts); see [PendingSeek]. */
+    private val pendingSeek = PendingSeek()
 
     /**
      * HTTP factory shared with the media source factory. Request headers
@@ -1109,7 +1102,9 @@ class DlnaReceiver(
             val exoPlayer = ExoPlayer.Builder(context, renderersFactory)
                 .setLoadControl(loadControl)
                 .setMediaSourceFactory(
-                    DefaultMediaSourceFactory(context).setDataSourceFactory(httpFactory)
+                    DefaultMediaSourceFactory(context)
+                        .setDataSourceFactory(httpFactory)
+                        .setLoadErrorHandlingPolicy(SourceConnectionErrorPolicy())
                 )
                 .build()
                 .also { p ->
@@ -1179,9 +1174,9 @@ class DlnaReceiver(
                                     // rectangle, so the UI shows a music card.
                                     DlnaMediaMeta.audioOnly =
                                         p.videoSize.width == 0 || p.videoSize.height == 0
-                                    val pending = pendingSeekMs
+                                    val pending = pendingSeek.positionMs
                                     if (pending >= 0L) {
-                                        pendingSeekMs = -1L
+                                        pendingSeek.clear()
                                         DebugLog.log("DLNA", "执行暂存的 Seek → ${pending / 1000}s")
                                         p.seekTo(pending)
                                     }
@@ -1413,6 +1408,7 @@ class DlnaReceiver(
                             val forbidden = httpStatusOf(error)
                             val sourceRejected = forbidden == 403 &&
                                 reportForbidden(currentUri)
+                            val connectFailed = SourceConnectionErrorPolicy.isConnectFailure(error)
                             // Everything else in errorCode/1000 == 2 stays a
                             // genuine glitch: a segment that failed to load or a
                             // playlist that rolled mid-fetch came back with a
@@ -1422,7 +1418,7 @@ class DlnaReceiver(
                             // never caused and cannot see.
                             // Anything decoder-related still reports, because that
                             // one is real and needs the card to say so.
-                            val sourceGlitch = error.errorCode / 1000 == 2
+                            val sourceGlitch = error.errorCode / 1000 == 2 && !connectFailed
                             if (sourceGlitch) {
                                 // v88: an IllegalArgumentException from inside
                                 // media3's `SampleQueue.commitSample` also lands
@@ -1449,6 +1445,9 @@ class DlnaReceiver(
                                             "源端瞬时抖动（可自恢复），不向界面报错"
                                     }
                                 )
+                            } else if (connectFailed) {
+                                DebugLog.log("DLNA", "片源连接失败（连接被拒绝/超时）→ 明确报错，不再静默重试")
+                                onError("无法连接到片源（地址不可达或端口无响应），请检查投屏地址或稍后再试")
                             } else {
                                 onError(msg)
                             }
@@ -1550,7 +1549,7 @@ class DlnaReceiver(
                                     )
                                 }
                             } else if (uri != null && retryCountFor(uri) < 2 && !decoderDead &&
-                                !decoderCooldownActive() && !sourceRejected
+                                !decoderCooldownActive() && !sourceRejected && !connectFailed
                             ) {
                                 // v104: a URL the source is refusing will refuse
                                 // again, and each rebuild of the item is one
@@ -2647,7 +2646,7 @@ class DlnaReceiver(
         val resumeUri = currentUri
         // v103 — a live stream can report a negative position right after it
         // starts (the window start is before zero). It never reached a seek
-        // ([pendingSeekMs] is only applied when >= 0), but it did reach the log
+        // (PendingSeek.positionMs is only applied when >= 0), but it did reach the log
         // line, the "从 -3s 恢复" text and [ParkedMedia] on the rebuild path.
         val resumePos = runCatching { p.currentPosition }.getOrDefault(0L).coerceAtLeast(0L)
         p.pause()
@@ -2802,7 +2801,7 @@ class DlnaReceiver(
             resumePlaybackFromUi()
             return true
         }
-        pendingSeekMs = at
+        pendingSeek.park(uri, at)
         DebugLog.log(
             "DLNA",
             "暂停中收到同 URI Play → 从暂停位置 ${at / 1000}s 继续: ${uri.take(64)}…"
@@ -2840,7 +2839,7 @@ class DlnaReceiver(
                 resumePlaybackFromUi()
                 return@post
             }
-            pendingSeekMs = at
+            pendingSeek.park(uri, at)
             runCatching { p.play() }
             // The playback layer was hidden on Back, so its Surface is new;
             // ask the UI to hand it over again.
@@ -2981,7 +2980,7 @@ class DlnaReceiver(
             if (pendingStartUri != null) return@post
             parkedForUi = null
             DebugLog.log("DLNA", "回到前台 → 重建媒体项并等待渲染面: ${parked.uri.take(72)}…")
-            pendingSeekMs = parked.positionMs
+            pendingSeek.park(parked.uri, parked.positionMs)
             currentUri = parked.uri
             // Deliberately routed through the surface gate: preparing here
             // without a real Surface is what wedged the decoder in the first place.
@@ -3366,7 +3365,8 @@ class DlnaReceiver(
             // served; the next stall on this item is measured from here.
             sourceSlowRetries = 0
             startedOnRealSurface = !audioOnly
-            pendingSeekMs = -1L
+            // A seek parked for THIS uri (resume after a 60 s pause) survives the start.
+            pendingSeek.clearIfFromOtherThan(uri)
             mainHandler.removeCallbacks(surfaceTimeoutRunnable)
             // An item is loaded from here on: the UI may offer "back to
             // playback" and (once READY) know whether it is audio-only.
@@ -3462,7 +3462,7 @@ class DlnaReceiver(
             if (p.playbackState != Player.STATE_READY) {
                 // Still preparing: park the seek instead of aborting the
                 // in-flight HLS loads. The STATE_READY handler applies it.
-                pendingSeekMs = positionSeconds * 1000L
+                pendingSeek.park(currentUri, positionSeconds * 1000L)
                 DebugLog.log("DLNA", "起播未就绪，暂存 Seek → ${positionSeconds}s")
                 return@post
             }
@@ -3589,7 +3589,7 @@ class DlnaReceiver(
         // the counters that belong to it are reset.
         flushBufferTally()
         currentUri = null
-        pendingSeekMs = -1L
+        pendingSeek.clear()
         lastStopReason = reason
         readyLoggedUri = null
         firstFrameLoggedUri = null

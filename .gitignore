@@ -118,3 +118,6 @@ device-test-logs/
 # Python protocol fixtures (tools/*.py) — no bytecode in the repo
 __pycache__/
 *.pyc
+
+# Rust build output
+/rust/**/target/

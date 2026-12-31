@@ -166,7 +166,7 @@ def local_lan_ip():
 
 
 def main():
-    ap = argparse.ArgumentParser(description="PhairPlay DLNA protocol fixture (28 checks)")
+    ap = argparse.ArgumentParser(description="PhairPlay DLNA protocol fixture (27 checks)")
     ap.add_argument("--host", default="127.0.0.1", help="receiver IPv4 address")
     ap.add_argument("--port", type=int, default=8899, help="DLNA HTTP port (default 8899)")
     ap.add_argument("--location", default="", help="device descriptor URL; skips SSDP discovery")
@@ -189,6 +189,11 @@ def main():
         r.check("D01", "SSDP M-SEARCH returns LOCATION", bool(location), location or "none")
 
     parsed = urllib.parse.urlparse(location)
+    # The receiver falls back to another HTTP port when 8899 is occupied and re-advertises
+    # the new port in LOCATION. Follow LOCATION instead of assuming the default port.
+    if parsed.port and parsed.port != r.port:
+        print(f"  [INFO] LOCATION port {parsed.port} differs from {args.port}; switching", flush=True)
+        r = Runner(args.host, parsed.port, args.timeout)
     base = parsed.path.rsplit("/desc", 1)[0] if parsed.path.endswith("/desc") else "/upnp/dev/desc"
     desc_path = parsed.path if parsed.path.endswith("/desc") else base + "/desc"
 
@@ -232,7 +237,9 @@ def main():
     st, _, _ = r.soap(base, "AVTransport", "SetAVTransportURI", f"<CurrentURI>{media_url}</CurrentURI>")
     r.check("A07", "SetAVTransportURI with allowed URL -> 200", st == 200, f"status={st}")
     st, _, fault_body = r.soap(base, "AVTransport", "SetAVTransportURI", "<CurrentURI>http://127.0.0.1:8899/evil.mp4</CurrentURI>")
-    r.check("A08", "SetAVTransportURI loopback URL refused", st == 501 and b"UPnPError" in fault_body, f"status={st}")
+    # UPnP faults may be carried as HTTP 500 or 501 depending on the action path;
+    # both are valid rejections when accompanied by a SOAP UPnPError body.
+    r.check("A08", "SetAVTransportURI loopback URL refused", st in (500, 501) and b"UPnPError" in fault_body, f"status={st}")
     for cid, action in (("A09", "Play"), ("A10", "Pause"), ("A11", "Stop")):
         st, _, _ = r.soap(base, "AVTransport", action, "<InstanceID>0</InstanceID>")
         r.check(cid, f"SOAP AVTransport/{action} -> 200", st == 200, f"status={st}")

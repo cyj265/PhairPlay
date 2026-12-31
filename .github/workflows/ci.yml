@@ -82,8 +82,10 @@ jobs:
         include:
           - flavor: googletv
             lint_task: :app:lintGoogletvDebug
+            assemble_task: :app:assembleGoogletvDebug
           - flavor: firetv
             lint_task: :app:lintFiretvDebug
+            assemble_task: :app:assembleFiretvDebug
 
     steps:
       - name: Checkout code
@@ -107,8 +109,16 @@ jobs:
       - name: Write local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
 
+      - name: Set up Rust for Android ABIs
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-linux-androideabi,aarch64-linux-android,i686-linux-android,x86_64-linux-android
+
       - name: Run Android lint
         run: ./gradlew ${{ matrix.lint_task }} --stacktrace
+
+      - name: Build native libraries (4 ABIs, Rust PlayFair bridge)
+        run: ./gradlew ${{ matrix.assemble_task }} --stacktrace
 
       - name: Upload build reports
         uses: actions/upload-artifact@v4

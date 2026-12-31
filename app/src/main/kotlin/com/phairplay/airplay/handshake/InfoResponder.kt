@@ -16,7 +16,13 @@ import com.phairplay.util.NetworkUtils
  */
 object InfoResponder {
 
-    fun build(context: Context, width: Int = 1920, height: Int = 1080, pinRequired: Boolean = false): ByteArray {
+    fun build(
+        context: Context,
+        width: Int = 1920,
+        height: Int = 1080,
+        pinRequired: Boolean = false,
+        displayName: String = ""
+    ): ByteArray {
         val mac = NetworkUtils.getMacAddress()
         // When PIN access control is on, set the "pairing/PIN required" status bit so the sender runs
         // the SRP pair-setup flow. NOTE: exact flag semantics are sender-version-dependent — verify
@@ -28,7 +34,7 @@ object InfoResponder {
             "features" to AIRPLAY_FEATURES,
             "statusFlags" to statusFlags,
             "model" to MODEL,
-            "name" to NetworkUtils.getDeviceName(context),
+            "name" to displayName.trim().ifEmpty { NetworkUtils.getDeviceName(context) },
             "sourceVersion" to SOURCE_VERSION,
             "pi" to NetworkUtils.getPersistentUuid(context),
             "pk" to PairingKeys.get(context).edPublic,

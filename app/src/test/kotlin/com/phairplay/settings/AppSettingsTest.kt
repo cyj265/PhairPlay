@@ -32,9 +32,9 @@ class AppSettingsTest {
     fun `default settings enable the LAN receivers`() {
         assertTrue(AppSettings.DEFAULT.airPlayEnabled)
         assertTrue(AppSettings.DEFAULT.dlnaEnabled)
-        // Wi-Fi Display has no usable sink on this hardware, so it stays opt-in.
+        // Wi-Fi Direct side effects/ROM dependence keep Miracast opt-in.
         assertFalse(AppSettings.DEFAULT.miracastEnabled)
-        // Cast cannot run on Fire TV (no Play Services), so it stays opt-in.
+        // Extra listener/discovery surface that can collide with built-in Chromecast.
         assertFalse(AppSettings.DEFAULT.castEnabled)
     }
 

@@ -39,15 +39,18 @@ data class AppSettings(
     /**
      * Whether the Miracast (Wi-Fi Display) receiver is enabled.
      * When false: Wi-Fi P2P service advertisement is stopped.
-     * The p230 ROM has no usable WFD sink, so this stays off by default and
-     * the switch only exposes the (incomplete) control plane.
+     * Opt-in by default: enabling it brings up a Wi-Fi Direct group on the box's
+     * wireless interface, which can disturb an existing Wi-Fi connection and is
+     * ROM-dependent. Users who want PC/Android screen mirroring turn it on explicitly.
      */
     val miracastEnabled: Boolean = false,
 
     /**
      * Whether the Google Cast receiver is enabled.
-     * On Fire TV (no Google Play Services), this is ignored.
-     * When false: Cast SDK is not initialized.
+     * This is the app's own Cast V2-over-TLS receiver (no Google Play Services needed).
+     * When false: port 8009 is not opened and `_googlecast._tcp` is not advertised.
+     * Opt-in by default because it adds a second discovery/port surface that can
+     * collide with a built-in Chromecast receiver on some Google TV devices.
      */
     val castEnabled: Boolean = false,
 
@@ -100,10 +103,10 @@ data class AppSettings(
     val forceHighResolution: Boolean = false,
 
     /**
-     * When true, accept the mirroring audio stream (type 96, AAC-ELD). EXPERIMENTAL: macOS uses
-     * realtime audio clock-sync (RTCP) that isn't fully implemented yet, which can make macOS tear
-     * the whole mirror session down after a couple of seconds — so this defaults OFF to keep video
-     * mirroring rock-solid. Turn on to experiment with audio.
+     * When true, accept the mirroring audio stream (type 96, AAC-ELD), so the TV plays the
+     * Mac's sound while mirroring. Enabled by default because video mirroring is expected to
+     * carry sound; if a sender tears the mirror session down with audio on (realtime audio
+     * clock-sync is not fully implemented), turn this switch off to keep video-only mirroring.
      */
     val mirrorAudioEnabled: Boolean = true
 ) {

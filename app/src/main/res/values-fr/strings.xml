@@ -21,6 +21,7 @@
     <string name="protocol_state_advertising">En attente…</string>
     <string name="protocol_state_connected">Connecté</string>
     <string name="protocol_state_error">Erreur</string>
+    <string name="protocol_detail_service_stopped">Service arrêté — appuyez sur Démarrer</string>
 
     <!-- ── Control buttons ─────────────────────────────────────── -->
     <string name="action_start">Démarrer</string>

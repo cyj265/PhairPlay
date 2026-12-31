@@ -130,21 +130,10 @@ class VideoDecoder(private val outputSurface: Surface) {
             // Resolution changes are handled by recreating the decoder in MirrorStreamServer.
         }
 
-        // Create the hardware H.264 decoder.
-        // "video/avc" is the MIME type for H.264. Android will pick the best
-        // available hardware decoder for this format.
-        mediaCodec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-
-        // Configure the decoder:
-        // - format: what the input will look like (H.264, width, height, SPS/PPS)
-        // - outputSurface: where decoded frames go (directly to screen — no intermediate copy)
-        // - crypto: null (we handle decryption before this point, if needed)
-        // - flags: 0 (0 = decoder mode; CONFIGURE_FLAG_ENCODE would be for encoding)
-        mediaCodec!!.configure(format, outputSurface, null, 0)
-        mediaCodec!!.start()
-
+        // Create the H.264 decoder, falling back to a software decoder when the
+        // platform's default (hardware) codec refuses to configure or start.
+        mediaCodec = AvcDecoderFactory.create(format, outputSurface)
         isInitialized = true
-        Logger.i("H.264 decoder initialized successfully")
     }
 
     /**

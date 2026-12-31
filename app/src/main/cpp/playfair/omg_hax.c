@@ -327,11 +327,17 @@ void decrypt_key(unsigned char* decryptedSap, unsigned char* keyIn, unsigned cha
 
 void decryptMessage(unsigned char* messageIn, unsigned char* decryptedMessage)
 {
-   unsigned char buffer[16];
+   unsigned char buffer[16] = {0};
    int i, j;
    unsigned char tmp;
    uint32_t key_schedule[11][4];
    int mode = messageIn[12];  // 0,1,2,3
+   if (mode < 0 || mode > 3) {
+      /* Defense in depth: playfair_decrypt() rejects this first. Never index the
+       * four-entry message_key[]/message_iv[] tables with a peer-controlled value. */
+      memset(decryptedMessage, 0, 0x80);
+      return;
+   }
    printf("mode = %02x\n", mode);
    generate_key_schedule(initial_session_key, key_schedule);
       
@@ -459,9 +465,9 @@ void swap_bytes(unsigned char* a, unsigned char *b)
 
 void generate_session_key(unsigned char* oldSap, unsigned char* messageIn, unsigned char* sessionKey)
 {
-   unsigned char decryptedMessage[128];
-   unsigned char newSap[320];
-   unsigned char Q[210];
+   unsigned char decryptedMessage[128] = {0};
+   unsigned char newSap[320] = {0};
+   unsigned char Q[210] = {0};
    int i;
    int round;
    unsigned char md5[16];

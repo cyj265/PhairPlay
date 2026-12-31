@@ -166,6 +166,7 @@ class MainActivity : AppCompatActivity() {
                 service?.onActivityResumed()
                 service?.setDlnaUiForeground(true)
             }
+            service?.setUiWindowFocused(uiWindowFocused)
 
             // Show/hide the full-screen overlay for video streams and photos.
             observeOverlayState()
@@ -1306,15 +1307,11 @@ class MainActivity : AppCompatActivity() {
     /** Pill visible only when media is playing but the player is not on screen. */
     private fun updateResumePill() {
         val pill = resumePlaybackPill ?: return
-        // The old guard asked only for media metadata, which the user saw as "no
-        // button at all": a cast that was already sounding while the layer was
-        // hidden (or one still waiting for its surface) has a picture owed to it
-        // but no way back except re-casting. Any of the three states in
-        // [hasCastToPaint] means there is something to look at — the same
-        // three-state question the show/hide decision asks, so the pill can
-        // never disagree with the layer.
-        pill.visibility =
-            if (!isDlnaPlayerVisible && hasCastToPaint()) View.VISIBLE else View.GONE
+        // The same three-state question the show/hide decision asks, so the pill
+        // can never disagree with the layer; the 2 Hz tick also catches a
+        // pause/resume whose state change landed after the synchronous refresh.
+        pill.visibility = if (!isDlnaPlayerVisible && hasCastToPaint()) View.VISIBLE else View.GONE
+        refreshResumePillText()
     }
 
     /**
@@ -2041,6 +2038,7 @@ class MainActivity : AppCompatActivity() {
                     // The layer goes away, the session does not.
                     hideDlnaPlayer()
                     refreshResumePillText()
+                    resumePillView?.post { refreshResumePillText() }
                     val target = if (selectedNavIndex == 0) navItemHome else navItemSettings
                     target.requestFocus()
                     return true
