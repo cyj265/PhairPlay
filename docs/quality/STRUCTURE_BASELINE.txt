@@ -1,9 +1,9 @@
 # Frozen structure baseline for CONTRIBUTING RULE 1 (<=400 lines)
 # Format: <line_count> <path>
 # scripts/check-structure.sh enforces: new files <=400; baseline files never grow.
-2533 app/src/main/kotlin/com/phairplay/MainActivity.kt
+2516 app/src/main/kotlin/com/phairplay/MainActivity.kt
 663 app/src/main/kotlin/com/phairplay/airplay/AirPlayReceiver.kt
-1245 app/src/main/kotlin/com/phairplay/airplay/RtspHandler.kt
+1204 app/src/main/kotlin/com/phairplay/airplay/RtspHandler.kt
 521 app/src/main/kotlin/com/phairplay/airplay/VideoDecoder.kt
 525 app/src/main/kotlin/com/phairplay/airplay/handshake/AudioStreamServer.kt
 3837 app/src/main/kotlin/com/phairplay/dlna/DlnaReceiver.kt

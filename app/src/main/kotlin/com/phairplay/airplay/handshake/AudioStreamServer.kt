@@ -60,10 +60,10 @@ class AudioStreamServer(
     // instance is safe and avoids a Cipher.getInstance allocation on every packet (~92/s).
     private val cbcCipher = Cipher.getInstance("AES/CBC/NoPadding")
 
-    // Bind to the IPv6 wildcard (dual-stack) — macOS sends the audio RTP over the session's
-    // IPv6 link-local address; a default DatagramSocket binds IPv4-only and never receives it.
-    private val socket = ipv6Socket()
-    private val controlSocket = ipv6Socket()   // realtime-audio control channel (drained)
+    // Both address families on one port (see AudioUdpSocket): iPhone sends audio over IPv4, a Mac over IPv6.
+    private val socket = AudioUdpSocket()
+    private val controlSocket = AudioUdpSocket()   // realtime-audio control channel (drained)
+    @Volatile private var activeControlSocket: DatagramSocket? = null
 
     @Volatile private var running = false
     private var codec: MediaCodec? = null
@@ -105,10 +105,10 @@ class AudioStreamServer(
     @Volatile private var resendFillCount = 0
 
     /** UDP port macOS sends the audio RTP stream to (returned in the SETUP response). */
-    val dataPort: Int get() = socket.localPort
+    val dataPort: Int get() = socket.port
 
     /** UDP control port (returned in the SETUP response; macOS won't send audio without it). */
-    val controlPort: Int get() = controlSocket.localPort
+    val controlPort: Int get() = controlSocket.port
 
     // ─── Audio-only grace support ────────────────────────────────────────────
     // iOS may close the RTSP control connection while RTP keeps arriving here. RtspHandler polls
@@ -134,8 +134,12 @@ class AudioStreamServer(
         running = true
         StreamStats.audioActive = true
         scope.launch(Dispatchers.IO) { runPlayback() }   // decode + play (may block on AudioTrack)
-        scope.launch(Dispatchers.IO) { runReceive() }    // drain socket fast (never blocks on audio)
-        scope.launch(Dispatchers.IO) { runControl() }    // capture sender addr + handle resend replies
+        socket.sockets.forEach { family ->   // one loop per family: a blocked receive must not starve the other
+            scope.launch(Dispatchers.IO) { runReceive(family) }    // drain fast (never blocks on audio)
+        }
+        controlSocket.sockets.forEach { family ->
+            scope.launch(Dispatchers.IO) { runControl(family) }    // sender addr + resend replies
+        }
     }
 
     /**
@@ -144,14 +148,15 @@ class AudioStreamServer(
      * control address from whatever arrives (resend requests go back to it) and splice any resent
      * audio packet back into the reorder buffer.
      */
-    private fun runControl() {
+    private fun runControl(family: DatagramSocket) {
         val buf = ByteArray(2048)
         val pkt = DatagramPacket(buf, buf.size)
         var ctrlCount = 0
         try {
             while (running) {
                 pkt.length = buf.size     // reset capacity before each receive (see runReceive)
-                controlSocket.receive(pkt)
+                family.receive(pkt)
+                activeControlSocket = family
                 senderCtrlAddr = pkt.socketAddress   // where to send resend requests
                 if (ctrlCount < 6) {
                     Logger.i("Audio CTRL[$ctrlCount] ${pkt.length}B: ${hex(pkt.data, minOf(20, pkt.length))}")
@@ -171,8 +176,8 @@ class AudioStreamServer(
     fun stop() {
         running = false
         StreamStats.audioActive = false
-        runCatching { socket.close() }
-        runCatching { controlSocket.close() }
+        socket.close()
+        controlSocket.close()
         frameQueue.clear()
         synchronized(reorderLock) { reorder.clear() }
         // NOTE: codec + audioTrack are deliberately NOT released here. They are owned and released
@@ -183,7 +188,7 @@ class AudioStreamServer(
     }
 
     /** Receive thread: pull RTP packets off the data socket and feed them to the reorder buffer. */
-    private fun runReceive() {
+    private fun runReceive(family: DatagramSocket) {
         try {
             Logger.i("AudioStreamServer listening on UDP $dataPort (ct=$codecType ${sampleRate}Hz x$channels)")
             val buf = ByteArray(2048)
@@ -192,7 +197,7 @@ class AudioStreamServer(
             var recv = 0
             while (running) {
                 packet.length = buf.size      // reset capacity — receive() shrinks length to the last datagram
-                socket.receive(packet)
+                family.receive(packet)
                 recv++
                 lastRtpAtMs = System.currentTimeMillis()
                 rtpPacketsReceived++
@@ -283,7 +288,8 @@ class AudioStreamServer(
             req[6] = (count ushr 8).toByte();      req[7] = count.toByte()
             resendCtr = (resendCtr + 1) and 0xFFFF
             resendReqCount++
-            runCatching { controlSocket.send(DatagramPacket(req, req.size, addr)) }
+            val sender = activeControlSocket ?: controlSocket.sockets.firstOrNull() ?: return
+            runCatching { sender.send(DatagramPacket(req, req.size, addr)) }
         }
     }
 
@@ -464,12 +470,6 @@ class AudioStreamServer(
 
         private fun hex(b: ByteArray, len: Int): String =
             (0 until minOf(len, b.size)).joinToString(" ") { "%02x".format(b[it]) }
-
-        /** A UDP socket bound to the IPv6 wildcard (dual-stack), OS-assigned port. */
-        private fun ipv6Socket(): DatagramSocket = DatagramSocket(null).apply {
-            reuseAddress = true
-            bind(java.net.InetSocketAddress(java.net.InetAddress.getByName("::"), 0))
-        }
 
         @Suppress("unused")
         private val AUDIO_MANAGER_HINT = AudioManager.STREAM_MUSIC

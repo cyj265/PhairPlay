@@ -108,7 +108,122 @@ class RtpInterleavedTest {
         assertEquals(0L, ptsReceived)
     }
 
+    // ─── FU-A reassembly bounds (SEC-03) ─────────────────────────────────────
+
+    @Test
+    fun `FU-A unit that never ends is not delivered`() {
+        val stream = ByteArrayInputStream(
+            buildInterleavedFrame(0, buildFuaRtpFrame(start = true, end = false, dataSize = 100)) +
+                buildInterleavedFrame(0, buildFuaRtpFrame(start = false, end = false, dataSize = 100))
+        )
+        var delivered = 0
+        RtpInterleaved.readLoop(stream, { _, _ -> delivered++ }, {})
+        assertEquals(0, delivered)
+    }
+
+    @Test
+    fun `FU-A unit crossing the 8 MB cap is discarded`() {
+        val stream = fuaStream(start = true, end = false, dataSize = FUA_FRAGMENT, count = OVERFLOW_FRAGMENTS)
+        var delivered = 0
+        RtpInterleaved.readLoop(stream, { _, _ -> delivered++ }, {})
+        assertEquals(0, delivered)
+    }
+
+    @Test
+    fun `FU-A recovery after overflow delivers the next clean unit`() {
+        val frames = buildFuaList(start = true, end = false, dataSize = FUA_FRAGMENT, count = OVERFLOW_FRAGMENTS) +
+            buildFuaRtpFrame(start = true, end = true, dataSize = 3, fill = 0x33)
+        var delivered: ByteArray? = null
+        RtpInterleaved.readLoop(streamOf(frames), { nal, _ -> delivered = nal }, {})
+        assertNotNull(delivered)
+        // Reconstructed NAL header (NRI 3 | type 5) + 3 payload bytes.
+        assertEquals(4, delivered!!.size)
+        assertEquals(0x65, delivered!![0].toInt() and 0xFF)
+        assertEquals(0x33, delivered!![3].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `multi-fragment FU-A unit reassembles in order`() {
+        val frames = listOf(
+            buildFuaRtpFrame(start = true, end = false, dataSize = 4, fill = 0x11),
+            buildFuaRtpFrame(start = false, end = false, dataSize = 4, fill = 0x22),
+            buildFuaRtpFrame(start = false, end = true, dataSize = 4, fill = 0x33)
+        )
+        var delivered: ByteArray? = null
+        RtpInterleaved.readLoop(streamOf(frames), { nal, _ -> delivered = nal }, {})
+        assertNotNull(delivered)
+        assertEquals(13, delivered!!.size)
+        assertEquals(0x65, delivered!![0].toInt() and 0xFF)
+        assertEquals(0x11, delivered!![1].toInt() and 0xFF)
+        assertEquals(0x22, delivered!![5].toInt() and 0xFF)
+        assertEquals(0x33, delivered!![9].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `large legitimate FU-A unit below the cap is delivered intact`() {
+        val frames = buildFuaList(start = true, end = false, dataSize = FUA_FRAGMENT, count = LARGE_FRAGMENTS) +
+            buildFuaRtpFrame(start = false, end = true, dataSize = 10, fill = 0x44)
+        var delivered: ByteArray? = null
+        RtpInterleaved.readLoop(streamOf(frames), { nal, _ -> delivered = nal }, {})
+        assertNotNull(delivered)
+        assertEquals(1 + LARGE_FRAGMENTS * FUA_FRAGMENT + 10, delivered!!.size)
+        assertEquals(0x44, delivered!!.last().toInt() and 0xFF)
+    }
+
     // ─── Helpers ─────────────────────────────────────────────────────────────
+
+    /** 65,000-byte FU-A fragment payload keeps each RTP frame under the 64 KB interleaved limit. */
+    private val FUA_FRAGMENT = 65_000
+
+    /** 130 fragments × 65 KB = 8.45 MB, just past the 8 MB reassembly cap. */
+    private val OVERFLOW_FRAGMENTS = 130
+
+    /** 115 fragments × 65 KB = 7.475 MB, a large but legitimate NAL unit. */
+    private val LARGE_FRAGMENTS = 115
+
+    private fun buildFuaList(
+        start: Boolean,
+        end: Boolean,
+        dataSize: Int,
+        count: Int,
+        fill: Int = 0x5A
+    ): List<ByteArray> = (0 until count).map { i ->
+        buildFuaRtpFrame(
+            start = start && i == 0,
+            end = end && i == count - 1,
+            dataSize = dataSize,
+            fill = fill
+        )
+    }
+
+    private fun fuaStream(start: Boolean, end: Boolean, dataSize: Int, count: Int): ByteArrayInputStream =
+        streamOf(buildFuaList(start, end, dataSize, count))
+
+    private fun streamOf(frames: List<ByteArray>): ByteArrayInputStream {
+        val out = java.io.ByteArrayOutputStream()
+        for (f in frames) out.write(buildInterleavedFrame(channel = 0, payload = f))
+        return ByteArrayInputStream(out.toByteArray())
+    }
+
+    /** Builds an RTP frame carrying one FU-A fragment (RFC 6184 §5.8), NAL type 5 (IDR). */
+    private fun buildFuaRtpFrame(
+        start: Boolean,
+        end: Boolean,
+        dataSize: Int,
+        fill: Int = 0x5A
+    ): ByteArray {
+        val header = ByteArray(12)
+        header[0] = 0x80.toByte()
+        header[1] = 0x60.toByte()
+        header[2] = 0x00
+        header[3] = 0x01
+        val fuIndicator = 0x60 or 28          // NRI = 3, type = 28 (FU-A)
+        var fuHeader = 5                       // original NAL type 5 (IDR)
+        if (start) fuHeader = fuHeader or 0x80
+        if (end) fuHeader = fuHeader or 0x40
+        val data = ByteArray(dataSize) { fill.toByte() }
+        return header + byteArrayOf(fuIndicator.toByte(), fuHeader.toByte()) + data
+    }
 
     /**
      * Builds a minimal valid RTP frame (12-byte header + 4-byte dummy NAL payload).

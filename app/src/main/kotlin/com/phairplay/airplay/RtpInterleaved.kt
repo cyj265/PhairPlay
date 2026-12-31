@@ -69,10 +69,22 @@ object RtpInterleaved {
     private const val MAX_RTP_FRAME_BYTES = 2 * 1024 * 1024  // 2 MB
 
     /**
+     * Maximum size of a reassembled FU-A NAL unit (8 MB).
+     *
+     * WHY: [MAX_RTP_FRAME_BYTES] only bounds a single RTP packet, not the NAL unit
+     * assembled from many fragments. A peer that opens a fragmented NAL unit and
+     * never sets the end bit would grow the accumulator until the process dies
+     * with OutOfMemoryError (SEC-03). A real 4K IDR slice is a few hundred KB,
+     * so 8 MB leaves a wide margin for legitimate streams.
+     */
+    private const val MAX_FUA_BYTES = 8 * 1024 * 1024  // 8 MB
+
+    /**
      * Reads RTP interleaved frames from [inputStream] until the connection ends.
      *
      * SECURITY: Frame length is capped at [MAX_RTP_FRAME_BYTES]. Oversized frames
      * are rejected to prevent heap exhaustion via malicious AirPlay senders.
+     * A reassembled FU-A NAL unit is capped at [MAX_FUA_BYTES] for the same reason.
      *
      * @param inputStream   The raw TCP InputStream from the RTSP socket, positioned
      *                      immediately after the 200 OK response to RECORD was sent.
@@ -218,6 +230,10 @@ object RtpInterleaved {
      * ```
      * The original NAL unit header is reconstructed from NRI + original NAL type.
      *
+     * SECURITY: the assembled unit is capped at [MAX_FUA_BYTES]. A fragment that
+     * would cross the cap is discarded together with the incomplete unit, so a peer
+     * that never sends the end bit cannot grow the buffer without limit (SEC-03).
+     *
      * @return Updated accumulator, or null when the NAL unit is complete or on error.
      */
     private fun handleFuaFragment(
@@ -256,8 +272,21 @@ object RtpInterleaved {
 
         // Append the fragment data (skip FU indicator byte + FU header byte)
         val fragmentStart = payloadOffset + 2
-        if (fragmentStart < rtpFrame.size) {
-            accumulator.write(rtpFrame, fragmentStart, rtpFrame.size - fragmentStart)
+        val fragmentBytes = if (fragmentStart < rtpFrame.size) rtpFrame.size - fragmentStart else 0
+
+        // SECURITY (SEC-03): bound the reassembled NAL unit. Checked BEFORE the
+        // append so the buffer never exceeds the cap. Only sizes are logged.
+        if (accumulator.size().toLong() + fragmentBytes > MAX_FUA_BYTES) {
+            Logger.w(
+                "RtpInterleaved: FU-A unit exceeds $MAX_FUA_BYTES B " +
+                    "(${accumulator.size()} B assembled + $fragmentBytes B fragment) — discarding"
+            )
+            // Drop the fragment and the incomplete unit; the next start begins clean.
+            return null
+        }
+
+        if (fragmentBytes > 0) {
+            accumulator.write(rtpFrame, fragmentStart, fragmentBytes)
         }
 
         return if (isEnd) {

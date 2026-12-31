@@ -14,8 +14,9 @@ import com.dd.plist.PropertyListParser
  * the AirPlay 2 handshake (GET /info, SETUP request/response bodies).
  *
  * WHY: macOS exchanges capability and stream-setup data as binary plists. This bridges
- * dd-plist's NSObject tree to plain Kotlin maps/lists/primitives so handlers work with
- * ordinary types instead of NSObject everywhere.
+ * the plist tree to plain Kotlin maps/lists/primitives so handlers work with
+ * ordinary types instead of NSObject everywhere. Binary plists are decoded by
+ * [Bplist00Decoder] (pure Kotlin); dd-plist remains for XML input and for encoding.
  *
  * WHY THE DECODER IS BOUNDED: the body of an RTSP request is network input that any
  * device in the local network may send. The parser of the library walks the object graph
@@ -65,6 +66,14 @@ object PlistCodec {
     fun decode(bytes: ByteArray): Map<String, Any?> {
         require(bytes.size <= MAX_PLIST_BYTES) {
             "plist too large: ${bytes.size} bytes"
+        }
+        // Binary plists are decoded in pure Kotlin: dd-plist's binary reader relies on a
+        // D8-desugared synthetic lambda class that is missing on some ROMs (see Bplist00Decoder).
+        if (Bplist00Decoder.isBinary(bytes)) {
+            val decoded = Bplist00Decoder.decode(bytes)
+            @Suppress("UNCHECKED_CAST")
+            return (decoded as? Map<String, Any?>)
+                ?: throw IllegalArgumentException("plist root is not a dictionary")
         }
         val root = try {
             PropertyListParser.parse(bytes)
