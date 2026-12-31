@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SEC-12）：安装后首次启动生成一个随机本地管理 MAC 并持久化（`phairplay_device_mac`），
   mDNS TXT `deviceid`、`/info` 的 `deviceID`/`macAddress` 与 `/server-info` 的 `deviceid`
   统一使用该值。
+- 屏幕常亮/防屏保补全（T-13）：新增 `ScreenAwakeController` 统一管理 `FLAG_KEEP_SCREEN_ON`
+  与 MediaSession，覆盖 DLNA/Cast 播放器、AirPlay 镜像、照片、AirPlay 音频卡片与 PIN 界面；
+  返回首页或退到后台时释放，不再只有 DLNA 播放器常亮。
 - DLNA 先启动描述服务再广播 SSDP（上游 `6c35b6f` / `1384548`）：新增 `DlnaAdvertiser` 统一管理
   描述服务与 SSDP，启动顺序改为 HTTP 就绪后再宣告，控制点不会再拿到尚未服务的 `LOCATION`；
   网络丢失时停止 SSDP，恢复后（同 IP 或新 IP）自动重新宣告，描述服务不可用时先重建；决策逻辑
