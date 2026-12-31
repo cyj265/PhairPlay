@@ -79,11 +79,6 @@ class MdnsService(
      */
     val isAdvertising: Boolean get() = isStarted
 
-    // The name we requested to register — compared against the actual registered name
-    // in onServiceRegistered to detect mDNS collision auto-renaming.
-    @Volatile
-    private var requestedName: String = ""
-
     /**
      * Starts mDNS advertising.
      *
@@ -105,9 +100,8 @@ class MdnsService(
 
         val effectiveName = resolveDisplayName(displayNameOverride)
         Logger.i("Starting mDNS advertising as '$effectiveName'")
-        requestedName = effectiveName
 
-        registerAirPlayService(effectiveName)
+        registerAirPlayService(effectiveName, attempt = 0)
         registerRaopService(effectiveName)
     }
 
@@ -167,16 +161,22 @@ class MdnsService(
      * TXT records tell senders what features PhairPlay supports.
      * See TECHNICAL_SPEC.md §8 for bit-level breakdown of the `features` value.
      *
+     * The instance name is `"<name> (AirPlay)"` (see [MdnsServiceName]) — never the bare
+     * device name, which the platform itself may use (issue #23). On registration failure
+     * the next numbered name is tried up to [MAX_REGISTRATION_ATTEMPTS] times in total.
+     *
      * @param displayName The name shown in sender AirPlay pickers.
+     * @param attempt Registration attempt, starting at 0.
      */
-    private fun registerAirPlayService(displayName: String) {
+    private fun registerAirPlayService(displayName: String, attempt: Int) {
+        val instanceName = MdnsServiceName.airPlayInstanceName(displayName, attempt)
         val serviceInfo = NsdServiceInfo().apply {
-            serviceName = displayName
+            serviceName = instanceName
             serviceType = SERVICE_TYPE_AIRPLAY
             port = AIRPLAY_PORT
 
             // Core identity TXT records
-            setAttribute("deviceid", NetworkUtils.getMacAddress())
+            setAttribute("deviceid", NetworkUtils.getAdvertisedMac(context))
             setAttribute("features", AIRPLAY_FEATURES)
             setAttribute("model", AIRPLAY_MODEL)
             setAttribute("srcvers", AIRPLAY_SERVER_VERSION)
@@ -194,16 +194,33 @@ class MdnsService(
             serviceLabel = "_airplay._tcp",
             onRegisteredName = { actualName ->
                 // Detect collision auto-renaming: NsdManager appended " (2)", " (3)", etc.
-                if (actualName != requestedName) {
-                    Logger.w("mDNS name collision detected: requested='$requestedName' " +
+                if (actualName != instanceName) {
+                    Logger.w("mDNS name collision detected: requested='$instanceName' " +
                              "actual='$actualName' — NsdManager resolved automatically")
                 }
                 onActualNameRegistered(actualName)
             },
             onSuccess = { incrementAndCheckBothRegistered() },
-            onFailure = { onStateChange(ProtocolState.ERROR) }
+            onFailure = { onAirPlayRegistrationFailed(displayName, attempt) }
         )
         nsdManager.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, airPlayListener!!)
+    }
+
+    /**
+     * Handles a failed `_airplay._tcp` registration.
+     *
+     * WHY the name changes on every retry: a name that is already taken on the network stays
+     * taken, so retrying the same name would keep the receiver invisible (issue #23).
+     */
+    private fun onAirPlayRegistrationFailed(displayName: String, attempt: Int) {
+        if (!isStarted) return
+        if (attempt + 1 < MAX_REGISTRATION_ATTEMPTS) {
+            Logger.w("mDNS _airplay._tcp registration failed — retrying with attempt ${attempt + 2}")
+            registerAirPlayService(displayName, attempt + 1)
+        } else {
+            isStarted = false
+            onStateChange(ProtocolState.ERROR)
+        }
     }
 
     /**
@@ -219,10 +236,12 @@ class MdnsService(
      * @param displayName The device name portion of the RAOP service name.
      */
     private fun registerRaopService(displayName: String) {
-        val macHex = NetworkUtils.getMacAddress().replace(":", "").uppercase()
+        val macHex = NetworkUtils.getAdvertisedMac(context).replace(":", "").uppercase()
 
         val serviceInfo = NsdServiceInfo().apply {
-            serviceName = "$macHex@$displayName"  // required RAOP format
+            // Required RAOP format "<MACADDRESS_NOCOLONS>@<DeviceName>", kept within the
+            // DNS-SD label limit by MdnsServiceName.
+            serviceName = MdnsServiceName.raopInstanceName(macHex, displayName)
             serviceType = SERVICE_TYPE_RAOP
             port = AIRPLAY_PORT
 
@@ -251,7 +270,10 @@ class MdnsService(
             serviceLabel = "_raop._tcp",
             onRegisteredName = null,  // RAOP name has MAC prefix — not shown to users
             onSuccess = { incrementAndCheckBothRegistered() },
-            onFailure = { onStateChange(ProtocolState.ERROR) }
+            onFailure = {
+                isStarted = false
+                onStateChange(ProtocolState.ERROR)
+            }
         )
         nsdManager.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, raopListener!!)
     }
@@ -304,7 +326,6 @@ class MdnsService(
                     onSuccess()
                 } else {
                     Logger.e("mDNS registration FAILED for $serviceLabel, errorCode=$errorCode")
-                    isStarted = false
                     onFailure()
                 }
             }
@@ -338,6 +359,9 @@ class MdnsService(
 
         /** AirPlay RTSP port — [RtspHandler] must listen on this port. */
         const val AIRPLAY_PORT = 7000
+
+        /** Total `_airplay._tcp` registration attempts (first one plus numbered retries). */
+        const val MAX_REGISTRATION_ATTEMPTS = 3
 
         /**
          * AirPlay feature bitmask: advertise screen mirroring, video, and audio support.

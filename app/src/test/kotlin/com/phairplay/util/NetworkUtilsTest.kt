@@ -11,14 +11,13 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
  * NetworkUtilsTest — Unit tests for NetworkUtils.
  *
- * WHY: NetworkUtils reads critical information (device name, MAC address) that
+ * WHY: NetworkUtils reads critical information (device name, device id) that
  * is used in mDNS TXT records. If these values are wrong or malformed, macOS
  * may reject the device or fail to connect. We need to verify:
  * - The device name is correctly read and sanitized
@@ -101,21 +100,4 @@ class NetworkUtilsTest {
         assertFalse("Name should not be empty after sanitization", name.isEmpty())
     }
 
-    /**
-     * Test: getMacAddress returns a string in valid MAC address format.
-     *
-     * NOTE: In the JVM test environment, NetworkInterface returns the host's real
-     * network interfaces. If none have a hardware address, the fallback
-     * "aa:bb:cc:dd:ee:ff" is returned — which also satisfies the format check.
-     */
-    @Test
-    fun `getMacAddress returns a valid MAC address format`() {
-        val mac = NetworkUtils.getMacAddress()
-
-        assertNotNull("MAC address should not be null", mac)
-        assertTrue(
-            "MAC address should match format xx:xx:xx:xx:xx:xx but was: $mac",
-            mac.matches(Regex("[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}"))
-        )
-    }
 }
