@@ -115,6 +115,18 @@ class Runner:
         )
 
 
+def multicast_source_ip(host):
+    """Local IPv4 that reaches [host]; pins IP_MULTICAST_IF so a VPN/TUN (utun/Clash) default route
+    with a lower metric cannot swallow the M-SEARCH before it reaches the LAN."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((host, 1900))
+            ip = s.getsockname()[0]
+            return "" if ip.startswith("127.") else ip
+    except OSError:
+        return ""
+
+
 def ssdp_discover(host, timeout=1.5):
     msg = (
         "M-SEARCH * HTTP/1.1\r\n"
@@ -125,6 +137,9 @@ def ssdp_discover(host, timeout=1.5):
     ).encode("utf-8")
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    src = multicast_source_ip(host)
+    if src:
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(src))
     sock.settimeout(timeout)
     sock.bind(("", 0))
     locations = []
