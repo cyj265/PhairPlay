@@ -109,42 +109,15 @@ class PhairPlayService : Service() {
     private val _dlnaError = MutableStateFlow<String?>(null)
     val dlnaError: StateFlow<String?> = _dlnaError.asStateFlow()
 
-    /**
-     * Last user-facing DLNA hint (null when none), e.g. "本盒 HEVC 硬解初始化
-     * 失败". Deliberately separate from [dlnaError]: a decoder that refuses to
-     * initialise is a box limitation, not an app fault that should flash the
-     * card red — the receiver is cooling down and retrying on its own, and the
-     * hint exists so a black screen comes with an explanation instead of
-     * silence.
-     */
-    // v121: an EVENT flow, not state. As a StateFlow this deduplicated a
-    // re-set of the same text - the second cast of the same broken uri never
-    // toasted again (field log 22:44 vs 22:45: "已请求 UI 提示" without a
-    // matching "toast 显示"). Hints are one-shot notifications; SharedFlow
-    // with replay=0 also means a later rebind cannot re-show a stale failure.
+    /** One-shot user-facing DLNA hint (e.g. HEVC decoder init failure); kept apart from [dlnaError]. */
     private val _dlnaHint = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val dlnaHint: SharedFlow<String> = _dlnaHint
 
-    /**
-     * Bumped whenever the DLNA player's own state moves (IDLE/BUFFERING/READY)
-     * or a first frame is rendered.
-     *
-     * The UI needs this because `ProtocolState.CONNECTED` is emitted once and
-     * then never again, while "should we be showing a picture?" keeps changing
-     * after it. See [com.phairplay.MainActivity] for the bug this fixes.
-     */
+    /** Bumped on every DLNA player state / first-frame change so the UI can re-ask "is there a picture?". */
     private val _dlnaPlaybackTick = MutableStateFlow(0)
     val dlnaPlaybackTick: StateFlow<Int> = _dlnaPlaybackTick.asStateFlow()
 
-    /**
-     * One-shot "a new cast arrived" signal — emitted only when the uri really
-     * changed, so a control point polling SetAVTransportURI every 10-30 s with
-     * the same uri cannot re-raise the player the user dismissed.
-     *
-     * NO replay by design: a replayed event would re-open the closed cast
-     * whenever the Activity is recreated. Late subscribers are covered by
-     * [dlnaPlaybackTick] plus "an item is loaded".
-     */
+    /** One-shot "new cast arrived" (uri changed); no replay, so a reopened Activity never re-opens a dismissed cast. */
     private val _dlnaCastArrived = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val dlnaCastArrived: SharedFlow<Unit> = _dlnaCastArrived.asSharedFlow()
 
@@ -172,6 +145,13 @@ class PhairPlayService : Service() {
     private var miracastReceiver: MiracastReceiver? = null
     private var castReceiver: CastReceiver? = null
     private var dlnaReceiver: DlnaReceiver? = null
+
+    /** T-12: cross-protocol audio focus — the later session wins and stops the earlier one. */
+    private val audioFocus by lazy {
+        AudioFocusCoordinator(AndroidSystemAudioFocus(applicationContext)) { old ->
+            stopProtocolForFocus(old.protocol)
+        }
+    }
 
     // DLNA needs the main thread (ExoPlayer + Cling creation); service starts receivers
     // from an IO coroutine, so dispatch DLNA lifecycle through the main handler.
@@ -568,6 +548,7 @@ class PhairPlayService : Service() {
                 _pairingPin.value = pin
             },
             onStateChanged = { state ->
+                audioFocus.onProtocolState(Protocol.AIRPLAY, state)
                 _airPlayState.value = state
                 when (state) {
                     ProtocolState.CONNECTED   -> {
@@ -582,7 +563,7 @@ class PhairPlayService : Service() {
                     ProtocolState.ADVERTISING,
                     ProtocolState.DISABLED,
                     ProtocolState.ERROR       -> {
-                        _activeConnection.value = null
+                        if (_activeConnection.value?.protocol == Protocol.AIRPLAY) _activeConnection.value = null
                         updateNotification(isRunning = state != ProtocolState.DISABLED &&
                                                        state != ProtocolState.ERROR)
                     }
@@ -633,6 +614,7 @@ class PhairPlayService : Service() {
             },
             videoSurfaceProvider = { videoSurfaceProvider?.invoke() },
             onStateChanged = { state ->
+                audioFocus.onProtocolState(Protocol.CAST, state)
                 _castState.value = state
                 when (state) {
                     ProtocolState.CONNECTED -> {
@@ -767,6 +749,7 @@ class PhairPlayService : Service() {
                     Logger.i("Sender Stop → lastSeenCastUri forgotten, dismissal kept")
                 },
                 onStateChanged = { state ->
+                    audioFocus.onProtocolState(Protocol.DLNA, state)
                     _dlnaState.value = state
                     when (state) {
                         ProtocolState.CONNECTED -> {
@@ -862,7 +845,7 @@ class PhairPlayService : Service() {
                             if (state != ProtocolState.ADVERTISING) {
                                 lastSeenCastUri = null
                             }
-                            _activeConnection.value = null
+                            if (_activeConnection.value?.protocol == Protocol.DLNA) _activeConnection.value = null
                             updateNotification(isRunning = state != ProtocolState.DISABLED &&
                                                            state != ProtocolState.ERROR)
                         }
@@ -1437,6 +1420,20 @@ class PhairPlayService : Service() {
         }
     }
 
+    /** T-12: stops the protocol that just lost audio focus to a later session. */
+    private fun stopProtocolForFocus(protocol: Protocol) {
+        try {
+            when (protocol) {
+                Protocol.AIRPLAY -> airPlayReceiver?.endActiveSession("audio focus preempted")
+                Protocol.DLNA -> dlnaReceiver?.stopPlaybackFromUi()
+                Protocol.CAST -> castReceiver?.endActiveSession("audio focus preempted")
+                Protocol.MIRACAST -> Unit
+            }
+        } catch (e: Exception) {
+            Logger.w("停止被抢占的 ${protocol.name} 会话失败: ${e.message}")
+        }
+    }
+
     private fun stopAllReceiversInternal() {
         // Clearing the flag is what makes a later ACTION_START rebuild the
         // receivers instead of no-op'ing against a stale "active" state.
@@ -1450,6 +1447,7 @@ class PhairPlayService : Service() {
         miracastReceiver = null
         castReceiver = null
         dlnaReceiver = null
+        runCatching { audioFocus.releaseAll() }
         _airPlayState.value = ProtocolState.DISABLED
         _miracastState.value = ProtocolState.DISABLED
         _castState.value = ProtocolState.DISABLED

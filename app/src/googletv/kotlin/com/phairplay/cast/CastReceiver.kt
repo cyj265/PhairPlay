@@ -48,6 +48,11 @@ class CastReceiver(
         }
     }
 
+    /** T-12: official Cast Connect owns the session, so there is no local player to stop. */
+    fun endActiveSession(reason: String) {
+        Logger.i("Cast Connect endActiveSession ($reason) — session is managed by the Cast SDK")
+    }
+
     fun stop() {
         try {
             if (started) {

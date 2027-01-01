@@ -56,6 +56,12 @@ class CastReceiver(
         Logger.i("Cast receiver started as '$name'")
     }
 
+    /** T-12: ends the active cast playback when another protocol takes audio focus. */
+    fun endActiveSession(reason: String) {
+        Logger.i("Cast session ended by receiver: $reason")
+        player.stop()
+    }
+
     fun stop() {
         try {
             player.release()

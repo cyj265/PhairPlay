@@ -329,6 +329,13 @@ class AirPlayReceiver(
         urlVideoPlayer?.attachSurface(surface)
     }
 
+    /** T-12: ends the active AirPlay session (mirror, audio-only or URL video); advertising stays up. */
+    fun endActiveSession(reason: String) {
+        Logger.i("AirPlay session ended by receiver: $reason")
+        if (urlVideoPlayer != null) stopUrlVideo()
+        rtspHandler?.endActiveSession(reason)   // also frees the sender slot (URL video holds no RTSP session)
+    }
+
     /** The Activity's render Surface is going away; make sure nothing keeps writing into it. */
     fun onVideoSurfaceLost() {
         urlVideoPlayer?.detachSurface()
@@ -336,16 +343,7 @@ class AirPlayReceiver(
 
     // ─── Private: media pipeline ──────────────────────────────────────────────
 
-    /**
-     * Initializes [VideoDecoder] with SPS/PPS from the [SessionDescription].
-     *
-     * Resolution hint: AirPlay SDP does not include width/height — the actual
-     * resolution is embedded in the SPS NAL unit. We pass [DEFAULT_VIDEO_WIDTH] ×
-     * [DEFAULT_VIDEO_HEIGHT] as a hint; MediaCodec reads the real size from SPS.
-     *
-     * [RtspHandler.onVideoNalUnit] is wired here so RTP interleaved NAL units
-     * flow directly into [VideoDecoder.decodeNalUnit].
-     */
+    /** Initializes [VideoDecoder] with the SDP's SPS/PPS; MediaCodec reads the real size from the SPS. */
     private fun startVideoDecoder(session: SessionDescription) {
         val surface = videoSurfaceProvider() ?: run {
             Logger.w("VideoDecoder: no surface available — skipping video pipeline")
@@ -594,12 +592,10 @@ class AirPlayReceiver(
         eventClientSocket = null
         try { eventSocket?.close() } catch (e: Exception) { /* non-fatal */ }
         eventSocket = null
-        // Clear the FairPlay/ECDH keys on FULL teardown only. This method runs on a genuine session
-        // end (last-stream / session TEARDOWN, or control-connection close) — NOT on a per-stream
-        // teardown, which goes through stopMirrorAudio/stopMirrorVideo and leaves the keys intact so
-        // macOS can re-add a dynamic stream on the same live session without re-sending keys (that
-        // dynamic-readd path is why the keys must survive a stream stop). Clearing here prevents a
-        // brand-new control connection from reusing a previous session's stale keys.
+        // Clear the FairPlay/ECDH keys on FULL teardown only — NOT on a per-stream teardown
+        // (stopMirrorAudio/stopMirrorVideo leave keys intact so macOS can re-add a dynamic stream on
+        // the same live session without re-sending keys). Otherwise a brand-new control connection
+        // could reuse a previous session's stale keys.
         mirrorAesKey = null
         mirrorEcdhSecret = null
         mirrorAesIv = null
