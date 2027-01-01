@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.10] - 2027-01-01
+
 ### Fixed
 - 多接口 mDNS 补充应答（T-14）：有线与 Wi-Fi 同时在线时，系统 NsdManager（mdnsd）只在主接口
   应答，另一接口上的发送端发现不了设备。新增按接口的补充应答器 `AirPlayMdnsResponder`：在
