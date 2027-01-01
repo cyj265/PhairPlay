@@ -192,13 +192,7 @@ open class RtspHandler(
         Logger.i("RTSP handler stopped")
     }
 
-    /**
-     * Binds the RTSP port with SO_REUSEADDR, retrying briefly if a just-stopped instance hasn't
-     * released it yet. A quick service stop→start (the activity being destroyed and relaunched)
-     * could otherwise fail with EADDRINUSE, leaving PhairPlay advertising over mDNS while port 7000
-     * was dead — macOS would discover it and try to mirror but nothing could connect ("casting but
-     * nothing shows"). SO_REUSEADDR handles TIME_WAIT; the retry covers the close/rebind race.
-     */
+    /** Binds the RTSP port with SO_REUSEADDR, retrying briefly while a just-stopped instance releases it. */
     private fun bindRtspSocket(): ServerSocket {
         var lastError: java.io.IOException? = null
         repeat(BIND_MAX_ATTEMPTS) { attempt ->
@@ -374,6 +368,16 @@ open class RtspHandler(
         isScreenMirroringSession = false
     }
 
+    /** T-12: ends the active session on the receiver's own initiative (audio focus preemption). */
+    fun endActiveSession(reason: String) {
+        Logger.i("RTSP session ended by receiver: $reason")
+        val grace = audioOnlyGraceActive
+        val had = grace || currentSession != null || activeStreamTypes.isNotEmpty()
+        stopAudioOnlyGrace(release = false); activeStreamTypes.clear(); currentSession = null
+        val client = slot.clear()
+        if (client != null) runCatching { client.close() } else if (had) onStreamingStopped()
+    }
+
     /** Normalises the boolean representations dd-plist / XML plist can produce. */
     private fun plistBool(value: Any?): Boolean = when (value) {
         is Boolean -> value
@@ -382,16 +386,7 @@ open class RtspHandler(
         else -> false
     }
 
-    /**
-     * AirPlay 2 audio-only: the sender closes the RTSP control connection shortly after SETUP but
-     * keeps playing, with RTP still arriving on the UDP data port. Tearing the session down at that
-     * EOF stops the audio server mid-song (and clears the stream keys) — the "sound for a second,
-     * then silence while the phone still shows playing" symptom. Hand ownership to a grace guard:
-     * it ends the session only once the RTP stream has actually gone quiet.
-     *
-     * Screen mirroring is untouched: it declares `isScreenMirroringSession` / `usingScreen`, so it
-     * never reaches this path. A session TEARDOWN, a new mirror session, or stop() cancels the guard.
-     */
+    /** AirPlay 2 audio-only: the sender closes the control socket but keeps sending RTP — keep the pipeline alive until it goes quiet. */
     private fun startAudioOnlyGrace() {
         synchronized(audioOnlyGraceLock) {
             if (audioOnlyGraceActive) return
