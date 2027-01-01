@@ -3,7 +3,6 @@ package com.phairplay.airplay
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import com.phairplay.airplay.handshake.PairingKeys
 import com.phairplay.service.ProtocolState
 import com.phairplay.util.Logger
 import com.phairplay.util.NetworkUtils
@@ -70,6 +69,12 @@ class MdnsService(
     @Volatile
     private var isStarted = false
 
+    // T-14: extra-interface responder for LAN adapters NsdManager does not advertise on.
+    private var supplement: AirPlayMdnsResponder? = null
+    // Instance names actually registered (NsdManager may suffix " (2)" on a collision).
+    @Volatile private var airPlayInstance: String? = null
+    @Volatile private var raopInstance: String? = null
+
     /**
      * True while the two services are registered.
      *
@@ -101,6 +106,14 @@ class MdnsService(
         val effectiveName = resolveDisplayName(displayNameOverride)
         Logger.i("Starting mDNS advertising as '$effectiveName'")
 
+        // T-14: additionally answer on LAN interfaces mdnsd does not cover (the other of
+        // Ethernet / Wi-Fi when both are up); the NsdManager registration below is unchanged.
+        val macHex = NetworkUtils.getAdvertisedMac(context).replace(":", "").uppercase()
+        val airPlayName = MdnsServiceName.airPlayInstanceName(effectiveName, 0)
+        val raopName = MdnsServiceName.raopInstanceName(macHex, effectiveName)
+        airPlayInstance = airPlayName
+        raopInstance = raopName
+        supplement = AirPlayMdnsResponder(context, airPlayName, raopName).also { it.start() }
         registerAirPlayService(effectiveName, attempt = 0)
         registerRaopService(effectiveName)
     }
@@ -126,6 +139,10 @@ class MdnsService(
             raopListener = null
             registeredCount = 0
             isStarted = false
+            supplement?.stop()
+            supplement = null
+            airPlayInstance = null
+            raopInstance = null
             onStateChange(ProtocolState.DISABLED)
         }
     }
@@ -170,24 +187,14 @@ class MdnsService(
      */
     private fun registerAirPlayService(displayName: String, attempt: Int) {
         val instanceName = MdnsServiceName.airPlayInstanceName(displayName, attempt)
+        airPlayInstance = instanceName
         val serviceInfo = NsdServiceInfo().apply {
             serviceName = instanceName
             serviceType = SERVICE_TYPE_AIRPLAY
             port = AIRPLAY_PORT
 
-            // Core identity TXT records
-            setAttribute("deviceid", NetworkUtils.getAdvertisedMac(context))
-            setAttribute("features", AIRPLAY_FEATURES)
-            setAttribute("model", AIRPLAY_MODEL)
-            setAttribute("srcvers", AIRPLAY_SERVER_VERSION)
-            setAttribute("vv", "2")                             // AirPlay protocol version 2
-            setAttribute("pi", NetworkUtils.getPersistentUuid(context))
-            setAttribute("flags", "0x4")                        // Screen-mirroring receiver
-            // Pairing identity. Both were missing before: senders that look for `pk` in the
-            // TXT record (not just in GET /info) had nothing to read, and absent `pw` leaves
-            // the "needs a password" interpretation open.
-            setAttribute("pk", PairingKeys.get(context).edPublic.toHex())
-            setAttribute("pw", "0")                             // 0 = no password required
+            // Core identity / pairing TXT records (shared with the T-14 supplement responder).
+            AirPlayMdnsSpec.airPlayTxt(context).forEach { (k, v) -> setAttribute(k, v) }
         }
 
         airPlayListener = createRegistrationListener(
@@ -198,6 +205,8 @@ class MdnsService(
                     Logger.w("mDNS name collision detected: requested='$instanceName' " +
                              "actual='$actualName' — NsdManager resolved automatically")
                 }
+                airPlayInstance = actualName
+                syncSupplementNames()
                 onActualNameRegistered(actualName)
             },
             onSuccess = { incrementAndCheckBothRegistered() },
@@ -224,6 +233,16 @@ class MdnsService(
     }
 
     /**
+     * Keeps the T-14 extra-interface responder on the same instance names NsdManager
+     * registered (it may rename on a collision), so both interfaces answer identically.
+     */
+    private fun syncSupplementNames() {
+        val airPlay = airPlayInstance ?: return
+        val raop = raopInstance ?: return
+        supplement?.updateNames(airPlay, raop)
+    }
+
+    /**
      * Registers the `_raop._tcp` mDNS service.
      *
      * RAOP (Remote Audio Output Protocol) is the audio component of AirPlay.
@@ -238,37 +257,25 @@ class MdnsService(
     private fun registerRaopService(displayName: String) {
         val macHex = NetworkUtils.getAdvertisedMac(context).replace(":", "").uppercase()
 
+        // Required RAOP format "<MACADDRESS_NOCOLONS>@<DeviceName>", kept within the
+        // DNS-SD label limit by MdnsServiceName.
+        val raopName = MdnsServiceName.raopInstanceName(macHex, displayName)
+        raopInstance = raopName
         val serviceInfo = NsdServiceInfo().apply {
-            // Required RAOP format "<MACADDRESS_NOCOLONS>@<DeviceName>", kept within the
-            // DNS-SD label limit by MdnsServiceName.
-            serviceName = MdnsServiceName.raopInstanceName(macHex, displayName)
+            serviceName = raopName
             serviceType = SERVICE_TYPE_RAOP
             port = AIRPLAY_PORT
 
-            setAttribute("cn", "0,1,3")          // Cipher numbers — 2 was advertised but unsupported
-            setAttribute("da", "true")             // Digest authentication capable
-            setAttribute("et", "0,3,5")            // Encryption types supported
-            setAttribute("md", "0,1,2")            // Metadata types supported
-            setAttribute("sv", "false")            // Software volume control
-            setAttribute("tp", "UDP")              // Transport for audio RTP
-            setAttribute("vn", "3")                // RAOP version — was 65537 (0x10001), not a real value
-            setAttribute("vs", AIRPLAY_SERVER_VERSION)
-            setAttribute("am", AIRPLAY_MODEL)
-            // Audio stream description. Senders use these to pick a stream format before
-            // connecting; without them the sender has to guess.
-            setAttribute("sr", "44100")            // Sample rate
-            setAttribute("ss", "16")               // Sample size (bits)
-            setAttribute("ch", "2")                // Channels
-            setAttribute("ek", "1")                // Encryption key version
-            setAttribute("txtvers", "1")           // TXT record version
-            setAttribute("sf", "0x4")              // Same status flags as the AirPlay service
-            setAttribute("pk", PairingKeys.get(context).edPublic.toHex())
-            setAttribute("pw", "false")            // false = no password required
+            // RAOP stream/encryption TXT records (shared with the T-14 supplement responder).
+            AirPlayMdnsSpec.raopTxt(context).forEach { (k, v) -> setAttribute(k, v) }
         }
 
         raopListener = createRegistrationListener(
             serviceLabel = "_raop._tcp",
-            onRegisteredName = null,  // RAOP name has MAC prefix — not shown to users
+            onRegisteredName = { actualName ->
+                raopInstance = actualName
+                syncSupplementNames()
+            },
             onSuccess = { incrementAndCheckBothRegistered() },
             onFailure = {
                 isStarted = false
@@ -342,15 +349,6 @@ class MdnsService(
     }
 
     companion object {
-        /**
-         * Lowercase hex, no separators — the form senders expect for TXT `pk`.
-         *
-         * Note the public `NsdServiceInfo.setAttribute` only has a String overload; the byte[]
-         * one is hidden, so the key cannot be published as raw bytes even though that is how
-         * the wire format carries it.
-         */
-        private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
-
         /** Standard mDNS service type for AirPlay receivers. */
         private const val SERVICE_TYPE_AIRPLAY = "_airplay._tcp"
 
@@ -362,30 +360,6 @@ class MdnsService(
 
         /** Total `_airplay._tcp` registration attempts (first one plus numbered retries). */
         const val MAX_REGISTRATION_ATTEMPTS = 3
-
-        /**
-         * AirPlay feature bitmask: advertise screen mirroring, video, and audio support.
-         *
-         * WHY THIS IS A SINGLE 32-BIT WORD AND NOT `0x5A7FFFF7,0x1E`:
-         * The old value was two comma-separated words. A second word is what marks a receiver
-         * as AirPlay 2, so senders picked the AirPlay 2 path for us — whose buffered audio
-         * stream is FairPlay-2 encrypted and cannot be decrypted by any open implementation
-         * (see BufferedAudioServer). That is why audio arrived and never played.
-         * Advertising one word puts us back on the AirPlay 1 path, which is the one we
-         * actually implement (RAOP/ALAC via AudioStreamServer + AlacDecoder).
-         */
-        private const val AIRPLAY_FEATURES = "0x527FFFF7"
-
-        /**
-         * Pretend to be an Apple TV so macOS uses the screen mirroring protocol.
-         *
-         * AppleTV3,1 (not 5,3) deliberately: 5,3 is a tvOS model and reinforces the AirPlay 2
-         * impression that the old feature bitmask already gave senders. 3,1 is the classic
-         * AirPlay 1 receiver, matching AIRPLAY_FEATURES above.
-         */
-        private const val AIRPLAY_MODEL = "AppleTV3,1"
-
-        /** AirPlay server version — matches a real Apple TV for maximum compatibility. */
-        private const val AIRPLAY_SERVER_VERSION = "220.68"
+        // Feature bitmask / model / server version now live in AirPlayMdnsSpec (T-14).
     }
 }

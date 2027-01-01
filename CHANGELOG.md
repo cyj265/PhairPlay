@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- 多接口 mDNS 补充应答（T-14）：有线与 Wi-Fi 同时在线时，系统 NsdManager（mdnsd）只在主接口
+  应答，另一接口上的发送端发现不了设备。新增按接口的补充应答器 `AirPlayMdnsResponder`：在
+  未被 mdnsd 覆盖的 LAN 接口（如 wlan0）上应答 `_airplay._tcp` / `_raop._tcp` 的
+  PTR/SRV/TXT/A 查询（A 记录用该接口地址且不带 cache-flush），实例名跟随 NsdManager 实际
+  注册名；TXT 记录与命名规则抽到 `AirPlayMdnsSpec` 供两处共用。只应答查询（回复发送者本人，
+  单播），不主动组播宣告，避免与 mdnsd 同名冲突被自动改名；接口每 10 秒重扫，接口后加入也能
+  覆盖。
 - 音频焦点仲裁（T-12）：AirPlay / DLNA / Cast 共享音频输出，后到的投屏会话获取焦点并停止
   先到者（AirPlay 结束 URL 视频并关闭控制连接释放槽位、DLNA 停止播放、Cast 停止播放），
   会话结束或服务停止时释放系统音频焦点；同一会话重复的 `CONNECTED` 不会重复请求焦点，
