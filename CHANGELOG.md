@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- 音频焦点仲裁（T-12）：AirPlay / DLNA / Cast 共享音频输出，后到的投屏会话获取焦点并停止
+  先到者（AirPlay 结束 URL 视频并关闭控制连接释放槽位、DLNA 停止播放、Cast 停止播放），
+  会话结束或服务停止时释放系统音频焦点；同一会话重复的 `CONNECTED` 不会重复请求焦点，
+  被抢占方的收尾状态也不会误释放新持有者的焦点。
 - mDNS 服务名防冲突（上游 `8b64346` / #23）：`_airplay._tcp` 改为以 `<设备名> (AirPlay)` 注册，
   不再使用裸设备名（Android 14 系统会用设备名注册 `_androidtvremote2._tcp`，同名会让 AirPlay
   服务被 mDNS 守护进程拒绝，设备在所有 AirPlay 列表里隐身）；注册失败按编号换名重试
